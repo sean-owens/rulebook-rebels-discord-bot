@@ -127,6 +127,53 @@ export async function deletePagePost(postId: string, token: string): Promise<voi
   await graphRequest('DELETE', postId, token);
 }
 
+// ── Comments (the Facebook board game challenge's guesses) ────────────────────
+// Need pages_read_user_content (read) and pages_manage_engagement (hide/reply).
+// With Standard Access, `from` is only returned for people with a role on the
+// Meta app — everyone else's comments come back anonymous, which is why the
+// Facebook challenge counts guesses instead of attributing them.
+
+export interface PageComment {
+  id: string;
+  message: string;
+  from?: { id: string; name: string };
+}
+
+// The post's newest top-level comments (replies to comments aren't guesses).
+export async function getPostComments(postId: string, token: string, limit = 100): Promise<PageComment[]> {
+  const json = await graphRequest<{ data: PageComment[] }>('GET', `${postId}/comments`, token, {
+    fields: 'id,message,from',
+    filter: 'toplevel',
+    order: 'reverse_chronological',
+    limit: String(limit),
+  });
+  return json.data ?? [];
+}
+
+// Graph API's generic "unknown error" — seen once (2026-12-12) on a hide that
+// had actually taken effect, so it's verified rather than trusted.
+const UNKNOWN_ERROR_CODE = 1;
+
+// Hides a comment from everyone except its author and their friends (verified
+// against the live API: replies under a hidden comment are hidden the same
+// way). Confirms the hidden state when Facebook reports an unknown error, and
+// throws if the comment isn't actually hidden.
+export async function hideComment(commentId: string, token: string): Promise<void> {
+  try {
+    await graphRequest('POST', commentId, token, { is_hidden: 'true' });
+    return;
+  } catch (err) {
+    if (!(err instanceof FacebookApiError && err.code === UNKNOWN_ERROR_CODE)) throw err;
+  }
+  const state = await graphRequest<{ is_hidden?: boolean }>('GET', commentId, token, { fields: 'is_hidden' });
+  if (!state.is_hidden) throw new FacebookApiError('Facebook could not hide the comment', UNKNOWN_ERROR_CODE);
+}
+
+export async function replyToComment(commentId: string, token: string, message: string): Promise<string> {
+  const json = await graphRequest<{ id: string }>('POST', `${commentId}/comments`, token, { message });
+  return json.id;
+}
+
 // Read-only check used by /admin facebook test — confirms the token can see the
 // Page and returns its display name, without posting anything.
 export async function fetchPageName(pageId: string, token: string): Promise<string> {

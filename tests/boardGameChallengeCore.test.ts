@@ -30,6 +30,11 @@ vi.mock('../src/utils/boardGameChallengeStorage', () => ({
   recordCorrectGuess: (...args: unknown[]) => mockRecordCorrectGuess(...args),
 }));
 
+const mockGetActiveFacebookChallenge = vi.fn();
+vi.mock('../src/utils/facebookChallengeStorage', () => ({
+  getActiveFacebookChallenge: (...args: unknown[]) => mockGetActiveFacebookChallenge(...args),
+}));
+
 const mockGetBGGGame = vi.fn();
 vi.mock('../src/utils/bgg', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/utils/bgg')>();
@@ -69,6 +74,7 @@ import {
   awardCorrectGuess,
   selectWeeklyGame,
   checkAndAdvanceChallengeSchedule,
+  decideChallengeStep,
   postHint,
   postReveal,
   updateChallengeLeaderboardPin,
@@ -393,6 +399,18 @@ describe('selectWeeklyGame', () => {
     expect(game?.id).toBe('2');
   });
 
+  it('also excludes games the caller passes in (e.g. the Facebook challenge\'s game)', async () => {
+    mockGetTopRankedGames.mockReturnValue([
+      { id: '1', name: 'Facebook Game', year: 2020, isExpansion: false, rank: 1 },
+      { id: '2', name: 'Fresh Game', year: 2020, isExpansion: false, rank: 2 },
+    ]);
+    mockGetRecentGameIds.mockResolvedValue(new Set());
+    mockGetBGGGame.mockResolvedValue(makeGame({ id: '2', name: 'Fresh Game' }));
+
+    await selectWeeklyGame('guild-1', new Set(['1']));
+    expect(mockGetBGGGame).toHaveBeenCalledWith('2');
+  });
+
   it('falls back to the full pool when every game has been played recently', async () => {
     mockGetTopRankedGames.mockReturnValue([
       { id: '1', name: 'Only Game', year: 2020, isExpansion: false, rank: 1 },
@@ -586,6 +604,34 @@ describe('checkAndAdvanceChallengeSchedule', () => {
     );
     expect(client._channel.send).toHaveBeenCalledTimes(1);
     expect(mockRecordHintPosted).toHaveBeenCalledWith('guild-1', 'guild-1-2026-08-24', 1, 'msg-1');
+  });
+
+  it('never picks the game the Facebook challenge is running, when that track is on', async () => {
+    mockGetGuildConfig.mockResolvedValue(enabledConfig({ facebookChallengeEnabled: true }));
+    mockGetActiveChallenge.mockResolvedValue(undefined);
+    mockGetActiveFacebookChallenge.mockResolvedValue({ bggId: '13' });
+    mockGetTopRankedGames.mockReturnValue([
+      { id: '13', name: 'Zephyr Fortune', year: 2021, isExpansion: false, rank: 1 },
+      { id: '14', name: 'Other Game', year: 2021, isExpansion: false, rank: 2 },
+    ]);
+    mockGetBGGGame.mockResolvedValue(makeGame({ id: '14', name: 'Other Game' }));
+    mockCreateWeeklyChallenge.mockResolvedValue(makeChallenge({ bggId: '14' }));
+    vi.setSystemTime(new Date('2026-08-24T08:00:00Z'));
+
+    await checkAndAdvanceChallengeSchedule(makeClient() as any);
+
+    expect(mockGetBGGGame).toHaveBeenCalledWith('14');
+  });
+
+  it("doesn't look up the Facebook challenge when that track is off", async () => {
+    mockGetGuildConfig.mockResolvedValue(enabledConfig());
+    mockGetActiveChallenge.mockResolvedValue(undefined);
+    mockCreateWeeklyChallenge.mockResolvedValue(makeChallenge());
+    vi.setSystemTime(new Date('2026-08-24T08:00:00Z'));
+
+    await checkAndAdvanceChallengeSchedule(makeClient() as any);
+
+    expect(mockGetActiveFacebookChallenge).not.toHaveBeenCalled();
   });
 
   describe('cleaning up the previous cycle\'s posts when a new one starts (challengeCleanupOldPosts)', () => {
@@ -1394,5 +1440,66 @@ describe('updateChallengeLeaderboardPin', () => {
       expect.any(Error),
     );
     consoleWarnSpy.mockRestore();
+  });
+});
+
+// The shared schedule decision both challenge tracks (Discord and Facebook)
+// run on — exercised end-to-end above through checkAndAdvanceChallengeSchedule;
+// these pin its outcomes directly.
+describe('decideChallengeStep', () => {
+  const config = {
+    timezone: 'UTC',
+    challengeClue1Weekday: 1,
+    challengeClue1Hour: 8,
+    challengeClue2Weekday: 3,
+    challengeClue2Hour: 8,
+    challengeClue3Weekday: 5,
+    challengeClue3Hour: 8,
+    challengeRevealWeekday: 6,
+    challengeRevealHour: 18,
+    challengeFrequency: 'weekly' as const,
+    challengeCycleAnchor: null,
+  } as any;
+  const at = (iso: string) => {
+    vi.setSystemTime(new Date(iso));
+    return Date.now();
+  };
+
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("starts a cycle within the grace window after hint 1's moment, and not after it", () => {
+    expect(decideChallengeStep(config, undefined, new Set(), at('2026-08-24T08:30:00Z'))).toEqual({
+      kind: 'start',
+      periodStart: '2026-08-24',
+    });
+    expect(decideChallengeStep(config, undefined, new Set(), at('2026-08-24T12:00:00Z'))).toEqual({ kind: 'idle' });
+  });
+
+  it("won't start a second cycle in a period that already had one", () => {
+    expect(decideChallengeStep(config, undefined, new Set(['2026-08-24']), at('2026-08-24T08:30:00Z'))).toEqual({
+      kind: 'idle',
+    });
+  });
+
+  it('advances through hints 2 and 3 and then the reveal', () => {
+    const active = (hintsPostedCount: 0 | 1 | 2 | 3) => ({ weekStart: '2026-08-24', hintsPostedCount });
+    expect(decideChallengeStep(config, active(1), new Set(), at('2026-08-25T09:00:00Z'))).toEqual({ kind: 'idle' });
+    expect(decideChallengeStep(config, active(1), new Set(), at('2026-08-26T08:00:00Z'))).toEqual({ kind: 'hint', index: 2 });
+    expect(decideChallengeStep(config, active(2), new Set(), at('2026-08-28T08:00:00Z'))).toEqual({ kind: 'hint', index: 3 });
+    expect(decideChallengeStep(config, active(3), new Set(), at('2026-08-29T18:00:00Z'))).toEqual({ kind: 'reveal' });
+  });
+
+  it('retries a hint 1 that never posted', () => {
+    expect(decideChallengeStep(config, { weekStart: '2026-08-24', hintsPostedCount: 0 }, new Set(), at('2026-08-24T10:00:00Z'))).toEqual({
+      kind: 'hint',
+      index: 1,
+    });
+  });
+
+  it('force-reveals a cycle left unrevealed for more than a full period', () => {
+    expect(decideChallengeStep(config, { weekStart: '2026-08-24', hintsPostedCount: 2 }, new Set(), at('2026-09-01T01:00:00Z'))).toEqual({
+      kind: 'force-reveal',
+    });
   });
 });

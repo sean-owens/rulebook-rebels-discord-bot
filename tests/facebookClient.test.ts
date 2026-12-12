@@ -2,6 +2,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   createPagePost,
   createPagePhotoPost,
+  getPostComments,
+  hideComment,
+  replyToComment,
   updatePagePost,
   deletePagePost,
   fetchPageName,
@@ -74,6 +77,59 @@ describe('facebookClient', () => {
     const err = await createPagePhotoPost('111', 'tok', 'x', Buffer.from('png')).catch((e) => e);
 
     expect(err).toBeInstanceOf(FacebookApiError);
+  });
+
+  it('getPostComments asks for the newest top-level comments with their text and author', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ data: [{ id: 'c1', message: 'Catan' }] }));
+
+    expect(await getPostComments('111_222', 'tok')).toEqual([{ id: 'c1', message: 'Catan' }]);
+    const url = new URL(fetchMock.mock.calls[0][0]);
+    expect(url.pathname).toMatch(/\/111_222\/comments$/);
+    expect(url.searchParams.get('filter')).toBe('toplevel');
+    expect(url.searchParams.get('order')).toBe('reverse_chronological');
+    expect(url.searchParams.get('fields')).toBe('id,message,from');
+  });
+
+  it('hideComment sets is_hidden', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ success: true }));
+
+    await hideComment('c1', 'tok');
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toMatch(/\/c1$/);
+    expect(new URLSearchParams(init.body).get('is_hidden')).toBe('true');
+  });
+
+  it("hideComment confirms the hidden state when Facebook reports an 'unknown error'", async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ error: { message: 'An unknown error occurred', code: 1 } }, 400))
+      .mockResolvedValueOnce(jsonResponse({ is_hidden: true, id: 'c1' }));
+
+    await expect(hideComment('c1', 'tok')).resolves.toBeUndefined();
+  });
+
+  it('hideComment throws when the comment really is not hidden', async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ error: { message: 'An unknown error occurred', code: 1 } }, 400))
+      .mockResolvedValueOnce(jsonResponse({ is_hidden: false, id: 'c1' }));
+
+    await expect(hideComment('c1', 'tok')).rejects.toBeInstanceOf(FacebookApiError);
+  });
+
+  it('hideComment passes other errors straight through', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ error: { message: 'Permissions error', code: 200 } }, 403));
+
+    await expect(hideComment('c1', 'tok')).rejects.toMatchObject({ code: 200 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('replyToComment posts a reply under the comment', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ id: 'reply-1' }));
+
+    expect(await replyToComment('c1', 'tok', '✅ Correct!')).toBe('reply-1');
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toMatch(/\/c1\/comments$/);
+    expect(new URLSearchParams(init.body).get('message')).toBe('✅ Correct!');
   });
 
   it('updatePagePost POSTs the new message to the post itself', async () => {

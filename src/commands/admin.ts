@@ -533,6 +533,12 @@ export const data = new SlashCommandBuilder()
               .setName('cleanup_old_posts')
               .setDescription('Delete the previous cycle\'s hints/reveal when a new one starts (default: off)')
               .setRequired(false),
+          )
+          .addBooleanOption((opt) =>
+            opt
+              .setName('facebook')
+              .setDescription('Also run a separate challenge (different game) on the Facebook Page (default: off)')
+              .setRequired(false),
           );
         const scheduleFields: [string, string, string][] = [
           ['clue1', 'Hint 1', 'default Monday 8am'],

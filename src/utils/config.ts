@@ -175,6 +175,12 @@ export interface GuildConfig {
   // Storage key of the guild's uploaded flyer logo (see src/flyer/eventFlyer.ts).
   // Unset = the flyer has no logo, so no server ever shows another's branding.
   flyerLogoFile?: string;
+  // A second, anonymous "Guess the Board Game" challenge on the guild's
+  // Facebook Page (see src/social/facebookChallenge.ts), with its own game but
+  // the same schedule as the Discord one (challengeClue*/challengeReveal*
+  // above). Needs facebookPageId + its token. Off by default; set via
+  // /admin challenge config facebook:true.
+  facebookChallengeEnabled?: boolean;
   // Name in the flyer's "<name> presents" line. Unset = the Discord server's
   // name, which isn't always how a group presents itself publicly.
   flyerPresenterName?: string;
