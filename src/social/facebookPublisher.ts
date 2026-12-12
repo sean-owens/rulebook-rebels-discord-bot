@@ -16,12 +16,19 @@ import { createPagePost, createPagePhotoPost, updatePagePost, deletePagePost, Fa
 // exists (e.g. a Page admin already deleted it by hand on Facebook).
 const OBJECT_MISSING_CODE = 100;
 
-export type FacebookPublishResult =
-  | { status: 'posted'; postId: string; pageId: string; hasFlyer: boolean }
-  | { status: 'failed'; reason: string };
+// photoId is set only for flyer (photo) posts — it's the uploaded flyer image,
+// reusable as a Facebook Event cover (see facebookEventLink.ts).
+interface CreatedPost {
+  postId: string;
+  pageId: string;
+  hasFlyer: boolean;
+  photoId?: string;
+}
+
+export type FacebookPublishResult = ({ status: 'posted' } & CreatedPost) | { status: 'failed'; reason: string };
 
 export type FacebookReplaceResult =
-  | { status: 'replaced'; postId: string; pageId: string; hasFlyer: boolean; oldPostRemoved: boolean }
+  | ({ status: 'replaced'; oldPostRemoved: boolean } & CreatedPost)
   | { status: 'not-posted' }
   | { status: 'failed'; reason: string };
 
@@ -113,9 +120,13 @@ async function createEventPost(
   gn: GameNight,
   inviteUrl: string | undefined,
   flyer: Buffer | null,
-): Promise<string> {
+): Promise<CreatedPost> {
   const message = buildFacebookPostMessage(gn, inviteUrl);
-  return flyer ? createPagePhotoPost(pageId, token, message, flyer) : createPagePost(pageId, token, message);
+  if (flyer) {
+    const { postId, photoId } = await createPagePhotoPost(pageId, token, message, flyer);
+    return { postId, pageId, hasFlyer: true, photoId };
+  }
+  return { postId: await createPagePost(pageId, token, message), pageId, hasFlyer: false };
 }
 
 export async function publishGameNightToFacebook(
@@ -139,8 +150,7 @@ export async function publishGameNightToFacebook(
   }
 
   try {
-    const postId = await createEventPost(pageId, token, gn, config.discordInviteUrl, flyer);
-    return { status: 'posted', postId, pageId, hasFlyer: Boolean(flyer) };
+    return { status: 'posted', ...(await createEventPost(pageId, token, gn, config.discordInviteUrl, flyer)) };
   } catch (err) {
     const reason = reasonFrom(err);
     logFailure('publish', gn, reason, err);
@@ -167,9 +177,9 @@ export async function replaceGameNightOnFacebook(
     return { status: 'failed', reason };
   }
 
-  let postId: string;
+  let created: CreatedPost;
   try {
-    postId = await createEventPost(pageId, token, gn, config.discordInviteUrl, flyer);
+    created = await createEventPost(pageId, token, gn, config.discordInviteUrl, flyer);
   } catch (err) {
     const reason = reasonFrom(err);
     logFailure('replace', gn, reason, err);
@@ -185,7 +195,7 @@ export async function replaceGameNightOnFacebook(
       logFailure('remove old post during replace', gn, reasonFrom(err), err);
     }
   }
-  return { status: 'replaced', postId, pageId, hasFlyer: Boolean(flyer), oldPostRemoved };
+  return { status: 'replaced', ...created, oldPostRemoved };
 }
 
 // Runs `action` against the event's existing post, using the token for the

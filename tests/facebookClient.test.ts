@@ -49,13 +49,13 @@ describe('facebookClient', () => {
     expect(String(init.body)).not.toContain('secret-token');
   });
 
-  it('createPagePhotoPost uploads the image as multipart and returns the feed post ID', async () => {
+  it('createPagePhotoPost uploads the image as multipart and returns the feed post and photo IDs', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({ id: 'photo-1', post_id: '111_333' }));
     const image = Buffer.from('png-bytes');
 
-    const postId = await createPagePhotoPost('111', 'secret-token', 'Flyer caption', image);
+    const ids = await createPagePhotoPost('111', 'secret-token', 'Flyer caption', image);
 
-    expect(postId).toBe('111_333');
+    expect(ids).toEqual({ postId: '111_333', photoId: 'photo-1' });
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe(`https://graph.facebook.com/${FACEBOOK_GRAPH_API_VERSION}/111/photos`);
     expect(init.method).toBe('POST');

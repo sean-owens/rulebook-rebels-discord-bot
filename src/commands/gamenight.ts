@@ -38,6 +38,7 @@ import {
   syncGameNightToFacebook,
 } from '../social/facebookPublisher';
 import { flyerAttachment, flyerFieldsChanged, generateEventFlyer } from '../flyer/eventFlyer';
+import { FACEBOOK_EVENT_EDIT_REMINDER, facebookEventLinkLine } from '../social/facebookEventLink';
 
 export const data = new SlashCommandBuilder()
   .setName('event')
@@ -393,11 +394,11 @@ export async function handleCreate(interaction: ChatInputCommandInteraction): Pr
   if (shouldPostToFacebook(facebookOption, defaults)) {
     const result = await publishGameNightToFacebook(gn, defaults, flyer);
     if (result.status === 'posted') {
-      gn.facebookPostId = result.postId;
-      gn.facebookPageId = result.pageId;
-      gn.facebookPostHasFlyer = result.hasFlyer;
+      recordFacebookPost(gn, result);
       await upsertGameNight(gn);
-      facebookNote = result.hasFlyer ? '\nAlso posted to Facebook with the flyer.' : '\nAlso posted to Facebook.';
+      facebookNote =
+        (result.hasFlyer ? '\nAlso posted to Facebook with the flyer.' : '\nAlso posted to Facebook.') +
+        facebookEventLinkLine(gn, defaults.discordInviteUrl);
     } else {
       facebookNote = `\n⚠️ Couldn't post to Facebook: ${result.reason}. Retry with \`/host event edit id:${gn.id} facebook:true\`.`;
     }
@@ -663,41 +664,92 @@ async function applyFacebookEdit(gn: GameNight, config: GuildConfig, input: Face
     if (!isPostedToFacebook(gn)) return "\nThis event wasn't posted to Facebook, so there was nothing to remove.";
     const result = await removeGameNightFromFacebook(gn);
     if (result.status === 'failed') return `\n⚠️ Couldn't remove the Facebook post: ${result.reason}.`;
-    delete gn.facebookPostId;
-    delete gn.facebookPageId;
-    delete gn.facebookPostHasFlyer;
+    clearFacebookPost(gn);
     return '\nRemoved the Facebook post.';
   }
 
   if (facebookOption === true && !isPostedToFacebook(gn)) {
     const result = await publishGameNightToFacebook(gn, config, flyer);
     if (result.status === 'failed') return `\n⚠️ Couldn't post to Facebook: ${result.reason}.`;
-    gn.facebookPostId = result.postId;
-    gn.facebookPageId = result.pageId;
-    gn.facebookPostHasFlyer = result.hasFlyer;
-    return result.hasFlyer ? '\nPosted to Facebook with the flyer.' : '\nPosted to Facebook.';
+    recordFacebookPost(gn, result);
+    return (
+      (result.hasFlyer ? '\nPosted to Facebook with the flyer.' : '\nPosted to Facebook.') +
+      facebookEventLinkLine(gn, config.discordInviteUrl)
+    );
   }
 
   if (isPostedToFacebook(gn) && gn.facebookPostHasFlyer && flyerChanged) {
     const result = await replaceGameNightOnFacebook(gn, config, flyer);
     if (result.status === 'failed') return `\n⚠️ Couldn't replace the Facebook post with the updated flyer: ${result.reason}.`;
     if (result.status === 'not-posted') return '';
-    gn.facebookPostId = result.postId;
-    gn.facebookPageId = result.pageId;
-    gn.facebookPostHasFlyer = result.hasFlyer;
+    recordFacebookPost(gn, result);
     const replaced = result.hasFlyer
       ? '\nReplaced the Facebook post with the updated flyer (a photo can\'t be edited) — likes and comments on the old post don\'t carry over.'
       : '\nReplaced the Facebook flyer post with a text post (the flyer couldn\'t be generated) — likes and comments on the old post don\'t carry over.';
-    return result.oldPostRemoved ? replaced : `${replaced}\n⚠️ The old post couldn't be deleted — remove it on Facebook by hand.`;
+    const oldPostNote = result.oldPostRemoved ? '' : "\n⚠️ The old post couldn't be deleted — remove it on Facebook by hand.";
+    return `${replaced}${oldPostNote}${FACEBOOK_EVENT_EDIT_REMINDER}`;
   }
 
   if (isPostedToFacebook(gn) && (displayChanged || facebookOption === true)) {
     const result = await syncGameNightToFacebook(gn, config);
     if (result.status === 'failed') return `\n⚠️ Couldn't update the Facebook post: ${result.reason}.`;
-    return '\nFacebook post updated.';
+    return `\nFacebook post updated.${displayChanged ? FACEBOOK_EVENT_EDIT_REMINDER : ''}`;
   }
 
   return '';
+}
+
+function recordFacebookPost(
+  gn: GameNight,
+  post: { postId: string; pageId: string; hasFlyer: boolean; photoId?: string },
+): void {
+  gn.facebookPostId = post.postId;
+  gn.facebookPageId = post.pageId;
+  gn.facebookPostHasFlyer = post.hasFlyer;
+  if (post.photoId) gn.facebookPhotoId = post.photoId;
+  else delete gn.facebookPhotoId;
+}
+
+function clearFacebookPost(gn: GameNight): void {
+  delete gn.facebookPostId;
+  delete gn.facebookPageId;
+  delete gn.facebookPostHasFlyer;
+  delete gn.facebookPhotoId;
+}
+
+// /host event facebook-event id:<id> — re-shows the "Create a matching Facebook
+// Event" link (it's first shown in the ephemeral reply when the event is posted
+// to Facebook, which a host may have dismissed).
+export async function handleFacebookEventLink(interaction: ChatInputCommandInteraction): Promise<void> {
+  if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageEvents)) {
+    await interaction.reply({ content: 'Only hosts can do this.', flags: MessageFlags.Ephemeral });
+    return;
+  }
+  const id = interaction.options.getString('id', true);
+  const gn = await findGameNight(id);
+  if (!gn) {
+    await interaction.reply({ content: `No event found with ID \`${id}\`.`, flags: MessageFlags.Ephemeral });
+    return;
+  }
+  if (gn.cancelled || gn.archived) {
+    await interaction.reply({
+      content: `That event is already ${gn.cancelled ? 'cancelled' : 'over'}.`,
+      flags: MessageFlags.Ephemeral,
+    });
+    return;
+  }
+  if (!isPostedToFacebook(gn)) {
+    await interaction.reply({
+      content: `This event isn't on Facebook yet — post it first with \`/host event edit id:${id} facebook:true\`, which also gives you this link.`,
+      flags: MessageFlags.Ephemeral,
+    });
+    return;
+  }
+  const config = await getGuildConfig(gn.guildId);
+  await interaction.reply({
+    content: `**${gn.title ?? 'Game Night'}**${facebookEventLinkLine(gn, config.discordInviteUrl)}`,
+    flags: MessageFlags.Ephemeral,
+  });
 }
 
 // Guild-wide `openEventChannels` (see handleConfig below) only sets the default for *new*
