@@ -10,14 +10,19 @@
 // Failures are logged and returned as a short reason the caller can show a host.
 import { GameNight } from '../utils/storage';
 import { GuildConfig } from '../utils/config';
-import { createPagePost, updatePagePost, deletePagePost, FacebookApiError } from './facebookClient';
+import { createPagePost, createPagePhotoPost, updatePagePost, deletePagePost, FacebookApiError } from './facebookClient';
 
 // Graph API "invalid parameter" — returned on DELETE when the post no longer
 // exists (e.g. a Page admin already deleted it by hand on Facebook).
 const OBJECT_MISSING_CODE = 100;
 
 export type FacebookPublishResult =
-  | { status: 'posted'; postId: string; pageId: string }
+  | { status: 'posted'; postId: string; pageId: string; hasFlyer: boolean }
+  | { status: 'failed'; reason: string };
+
+export type FacebookReplaceResult =
+  | { status: 'replaced'; postId: string; pageId: string; hasFlyer: boolean; oldPostRemoved: boolean }
+  | { status: 'not-posted' }
   | { status: 'failed'; reason: string };
 
 export type FacebookSyncResult =
@@ -100,9 +105,23 @@ function logFailure(action: string, gn: GameNight, reason: string, err?: unknown
   console.warn(`Facebook ${action} failed for game night ${gn.id}: ${reason}`, err ?? '');
 }
 
+// Creates the post on `pageId`: a photo post captioned with the event text when
+// a flyer is given, otherwise a plain text post.
+async function createEventPost(
+  pageId: string,
+  token: string,
+  gn: GameNight,
+  inviteUrl: string | undefined,
+  flyer: Buffer | null,
+): Promise<string> {
+  const message = buildFacebookPostMessage(gn, inviteUrl);
+  return flyer ? createPagePhotoPost(pageId, token, message, flyer) : createPagePost(pageId, token, message);
+}
+
 export async function publishGameNightToFacebook(
   gn: GameNight,
   config: Pick<GuildConfig, 'facebookPageId' | 'discordInviteUrl'>,
+  flyer: Buffer | null = null,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<FacebookPublishResult> {
   const pageId = config.facebookPageId;
@@ -120,13 +139,53 @@ export async function publishGameNightToFacebook(
   }
 
   try {
-    const postId = await createPagePost(pageId, token, buildFacebookPostMessage(gn, config.discordInviteUrl));
-    return { status: 'posted', postId, pageId };
+    const postId = await createEventPost(pageId, token, gn, config.discordInviteUrl, flyer);
+    return { status: 'posted', postId, pageId, hasFlyer: Boolean(flyer) };
   } catch (err) {
     const reason = reasonFrom(err);
     logFailure('publish', gn, reason, err);
     return { status: 'failed', reason };
   }
+}
+
+// Swaps the event's post for a new one — used when the flyer image changed,
+// since a photo post's image can't be edited. Posts the new one first and only
+// then deletes the old, so a failure never leaves the event with no post at all.
+// The old post's likes/comments don't carry over; callers should say so.
+export async function replaceGameNightOnFacebook(
+  gn: GameNight,
+  config: Pick<GuildConfig, 'discordInviteUrl'>,
+  flyer: Buffer | null,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<FacebookReplaceResult> {
+  if (!gn.facebookPostId || !gn.facebookPageId) return { status: 'not-posted' };
+  const pageId = gn.facebookPageId;
+  const token = getFacebookPageToken(pageId, env);
+  if (!token) {
+    const reason = missingTokenReason(pageId);
+    logFailure('replace', gn, reason);
+    return { status: 'failed', reason };
+  }
+
+  let postId: string;
+  try {
+    postId = await createEventPost(pageId, token, gn, config.discordInviteUrl, flyer);
+  } catch (err) {
+    const reason = reasonFrom(err);
+    logFailure('replace', gn, reason, err);
+    return { status: 'failed', reason };
+  }
+
+  let oldPostRemoved = true;
+  try {
+    await deletePagePost(gn.facebookPostId, token);
+  } catch (err) {
+    if (!(err instanceof FacebookApiError && err.code === OBJECT_MISSING_CODE)) {
+      oldPostRemoved = false;
+      logFailure('remove old post during replace', gn, reasonFrom(err), err);
+    }
+  }
+  return { status: 'replaced', postId, pageId, hasFlyer: Boolean(flyer), oldPostRemoved };
 }
 
 // Runs `action` against the event's existing post, using the token for the

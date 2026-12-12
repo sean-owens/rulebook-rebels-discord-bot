@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   createPagePost,
+  createPagePhotoPost,
   updatePagePost,
   deletePagePost,
   fetchPageName,
@@ -46,6 +47,33 @@ describe('facebookClient', () => {
     expect(init.headers.Authorization).toBe('Bearer secret-token');
     expect(url).not.toContain('secret-token');
     expect(String(init.body)).not.toContain('secret-token');
+  });
+
+  it('createPagePhotoPost uploads the image as multipart and returns the feed post ID', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ id: 'photo-1', post_id: '111_333' }));
+    const image = Buffer.from('png-bytes');
+
+    const postId = await createPagePhotoPost('111', 'secret-token', 'Flyer caption', image);
+
+    expect(postId).toBe('111_333');
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe(`https://graph.facebook.com/${FACEBOOK_GRAPH_API_VERSION}/111/photos`);
+    expect(init.method).toBe('POST');
+    expect(init.body).toBeInstanceOf(FormData);
+    expect(init.body.get('caption')).toBe('Flyer caption');
+    const source = init.body.get('source') as File;
+    expect(Buffer.from(await source.arrayBuffer()).equals(image)).toBe(true);
+    // fetch must set the multipart boundary itself; a hardcoded Content-Type would break it.
+    expect(init.headers['Content-Type']).toBeUndefined();
+    expect(init.headers.Authorization).toBe('Bearer secret-token');
+  });
+
+  it('createPagePhotoPost fails clearly if Facebook returns no post ID', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ id: 'photo-1' }));
+
+    const err = await createPagePhotoPost('111', 'tok', 'x', Buffer.from('png')).catch((e) => e);
+
+    expect(err).toBeInstanceOf(FacebookApiError);
   });
 
   it('updatePagePost POSTs the new message to the post itself', async () => {

@@ -1598,7 +1598,7 @@ No permission differences from a regular member (see 1.7o for the full checklist
 
 ### 2.8a `/host event create`
 
-**What it does:** Creates a Discord scheduled event, a text channel, and posts an RSVP embed in the configured announcements channel. If the announcements channel is a **Forum Channel**, the event becomes a forum thread instead of a plain message, tagged "Upcoming" (see 3.9a for eager tag creation). The thread's text carries a short summary under the @everyone ping — the date/time, location, and (shortened) description — because forum cards only preview a post's text, not its embed; without it the card is a large empty box.
+**What it does:** Creates a Discord scheduled event, a text channel, and posts an RSVP embed in the configured announcements channel. If the announcements channel is a **Forum Channel**, the event becomes a forum thread instead of a plain message, tagged "Upcoming" (see 3.9a for eager tag creation). The thread's text carries a short summary under the @everyone ping — the date/time, location, and (shortened) description — because forum cards only preview a post's text, not its embed; without it the card is a large empty box. If event flyers are on (3.9w), a generated flyer image is attached to the RSVP post, and used as the Facebook photo when the event is posted there.
 
 - [ ] Create an event with required fields only: `/host event create title:Board Game Bash date:August 22 time:7pm` — confirm:
   - Discord scheduled event is created, named `Board Game Bash — <full date>`
@@ -1623,6 +1623,13 @@ No permission differences from a regular member (see 1.7o for the full checklist
 - [ ] Create a Facebook-posted event whose description mentions a member (`@someone`) and uses `**bold**` — confirm the Facebook post shows the text without the mention or the asterisks
 - [ ] Disconnect the Page (`/admin facebook config page_id:none`) and create an event with `facebook:true` — confirm the Discord event is still created normally and the reply warns "Couldn't post to Facebook: Facebook isn't connected on this server — … `/admin facebook config`"
 - [ ] With the Page connected but its token env var removed or invalid, create an event with `facebook:true` — confirm the Discord event is still created, and the reply warns with the reason and suggests retrying with `/host event edit id:<id> facebook:true`
+
+#### Event flyers (requires flyers turned on — see 3.9w)
+- [ ] With flyers on, create an event — confirm the RSVP post (text channel or forum thread) has a flyer image attached showing the logo (if set), "<server name> presents", the title, weekday + date, "Located at" + location, the time range, the description, and QR codes for Discord and/or Facebook (only the ones configured in 3.9u)
+- [ ] Scan both QR codes with a phone — confirm the Discord one opens the configured invite and the Facebook one opens the Page
+- [ ] With flyers on, create an event with `facebook:true` — confirm the reply ends with "Also posted to Facebook with the flyer", and the Facebook post is a photo of the same flyer with the usual event text as its caption
+- [ ] With flyers on, create an event with a very long title, location, and description — confirm the flyer text shrinks/ends with "…" and never overlaps the QR codes
+- [ ] With flyers off, create an event — confirm no image is attached and any Facebook post is text-only (unchanged behaviour)
 
 ### 2.8b `/host event edit`
 
@@ -1649,6 +1656,14 @@ No permission differences from a regular member (see 1.7o for the full checklist
 - [ ] Run `/host event edit id:<event-id> facebook:false` — confirm the reply ends with "Removed the Facebook post", the post is gone from the Page, and a later `location:` edit no longer touches Facebook
 - [ ] Run `/host event edit id:<event-id> facebook:false` on an event that was never posted — confirm "nothing to remove"
 - [ ] Post an event, delete its post by hand on Facebook, then run `/host event edit id:<event-id> facebook:false` — confirm it still reports "Removed the Facebook post" rather than an error
+
+#### Event flyers (requires flyers turned on — see 3.9w)
+- [ ] On an event with a flyer, edit `location:` (or title, date, time, end_time, description) — confirm the RSVP post's flyer image is replaced with one showing the new details (no second image left behind)
+- [ ] On an event with a flyer, edit only `link:` — confirm the RSVP post's flyer image is left as-is
+- [ ] On an event whose Facebook post is a flyer photo, edit `location:` — confirm a **new** Facebook photo post with the updated flyer appears, the old post is deleted, and the reply says "Replaced the Facebook post with the updated flyer … likes and comments on the old post don't carry over"
+- [ ] On an event whose Facebook post is a flyer photo, edit only `link:` — confirm the existing Facebook post's caption updates in place (same post, likes/comments kept)
+- [ ] On an event that was posted to Facebook as text before flyers were turned on, edit `location:` — confirm the text post is edited in place, not replaced
+- [ ] Cancel an event whose Facebook post is a flyer photo — confirm the photo post's caption changes to start with "❌ CANCELLED" (the image itself stays)
 
 ### 2.8c `/host event cancel`
 
@@ -2446,7 +2461,7 @@ No permission differences from a regular member (see 1.3e2 for the full checklis
 
 ### 3.8a `/host event create`
 
-**What it does:** Creates a Discord scheduled event, a text channel, and posts an RSVP embed in the configured announcements channel. If the announcements channel is a **Forum Channel**, the event becomes a forum thread instead of a plain message, tagged "Upcoming" (see 3.9a for eager tag creation). The thread's text carries a short summary under the @everyone ping — the date/time, location, and (shortened) description — because forum cards only preview a post's text, not its embed; without it the card is a large empty box.
+**What it does:** Creates a Discord scheduled event, a text channel, and posts an RSVP embed in the configured announcements channel. If the announcements channel is a **Forum Channel**, the event becomes a forum thread instead of a plain message, tagged "Upcoming" (see 3.9a for eager tag creation). The thread's text carries a short summary under the @everyone ping — the date/time, location, and (shortened) description — because forum cards only preview a post's text, not its embed; without it the card is a large empty box. If event flyers are on (3.9w), a generated flyer image is attached to the RSVP post, and used as the Facebook photo when the event is posted there.
 
 - [ ] Create an event with required fields only: `/host event create title:Board Game Bash date:August 22 time:7pm` — confirm:
   - Discord scheduled event is created, named `Board Game Bash — <full date>`
@@ -2471,6 +2486,13 @@ No permission differences from a regular member (see 1.3e2 for the full checklis
 - [ ] Create a Facebook-posted event whose description mentions a member (`@someone`) and uses `**bold**` — confirm the Facebook post shows the text without the mention or the asterisks
 - [ ] Disconnect the Page (`/admin facebook config page_id:none`) and create an event with `facebook:true` — confirm the Discord event is still created normally and the reply warns "Couldn't post to Facebook: Facebook isn't connected on this server — … `/admin facebook config`"
 - [ ] With the Page connected but its token env var removed or invalid, create an event with `facebook:true` — confirm the Discord event is still created, and the reply warns with the reason and suggests retrying with `/host event edit id:<id> facebook:true`
+
+#### Event flyers (requires flyers turned on — see 3.9w)
+- [ ] With flyers on, create an event — confirm the RSVP post (text channel or forum thread) has a flyer image attached showing the logo (if set), "<server name> presents", the title, weekday + date, "Located at" + location, the time range, the description, and QR codes for Discord and/or Facebook (only the ones configured in 3.9u)
+- [ ] Scan both QR codes with a phone — confirm the Discord one opens the configured invite and the Facebook one opens the Page
+- [ ] With flyers on, create an event with `facebook:true` — confirm the reply ends with "Also posted to Facebook with the flyer", and the Facebook post is a photo of the same flyer with the usual event text as its caption
+- [ ] With flyers on, create an event with a very long title, location, and description — confirm the flyer text shrinks/ends with "…" and never overlaps the QR codes
+- [ ] With flyers off, create an event — confirm no image is attached and any Facebook post is text-only (unchanged behaviour)
 
 ### 3.8b `/host event edit`
 
@@ -2497,6 +2519,14 @@ No permission differences from a regular member (see 1.3e2 for the full checklis
 - [ ] Run `/host event edit id:<event-id> facebook:false` — confirm the reply ends with "Removed the Facebook post", the post is gone from the Page, and a later `location:` edit no longer touches Facebook
 - [ ] Run `/host event edit id:<event-id> facebook:false` on an event that was never posted — confirm "nothing to remove"
 - [ ] Post an event, delete its post by hand on Facebook, then run `/host event edit id:<event-id> facebook:false` — confirm it still reports "Removed the Facebook post" rather than an error
+
+#### Event flyers (requires flyers turned on — see 3.9w)
+- [ ] On an event with a flyer, edit `location:` (or title, date, time, end_time, description) — confirm the RSVP post's flyer image is replaced with one showing the new details (no second image left behind)
+- [ ] On an event with a flyer, edit only `link:` — confirm the RSVP post's flyer image is left as-is
+- [ ] On an event whose Facebook post is a flyer photo, edit `location:` — confirm a **new** Facebook photo post with the updated flyer appears, the old post is deleted, and the reply says "Replaced the Facebook post with the updated flyer … likes and comments on the old post don't carry over"
+- [ ] On an event whose Facebook post is a flyer photo, edit only `link:` — confirm the existing Facebook post's caption updates in place (same post, likes/comments kept)
+- [ ] On an event that was posted to Facebook as text before flyers were turned on, edit `location:` — confirm the text post is edited in place, not replaced
+- [ ] Cancel an event whose Facebook post is a flyer photo — confirm the photo post's caption changes to start with "❌ CANCELLED" (the image itself stays)
 
 ### 3.8c `/host event cancel`
 
@@ -2890,6 +2920,31 @@ Text channels have no forum tags and no thread is created for a listing — each
 - [ ] With a Page set but no token env var — confirm the reply names the missing `FACEBOOK_PAGE_TOKEN_<pageId>` env var
 - [ ] With a valid token — confirm "✅ Connected to the Facebook Page **<Page name>**" and that nothing new appears on the Page
 - [ ] With an invalid or expired token — confirm "❌ Couldn't reach the Facebook Page: the Facebook Page access token is invalid or expired …"
+
+### 3.9w `/admin flyer config`
+
+**What it does:** Turns auto-generated event flyers on or off, and sets the flyer's logo and colours. With flyers on, every new event gets a flyer image built from its details — attached to the Discord RSVP post, and used as the photo when the event is posted to Facebook (3.9u). Flyers aren't stored; they're re-rendered whenever the event's printed details change. Each server's logo and colours are its own; a server with no logo gets a flyer without one.
+
+- [ ] Run with no options on a fresh server — confirm "Generate flyers for new events: No", logo "*none — flyers show no logo*", each colour shown with "*(default)*", and the QR code status line
+- [ ] Run `enabled:true` — confirm it saves and shows "Event flyers updated"
+- [ ] Run `logo:<a transparent PNG>` — confirm "Logo: uploaded", then `/admin flyer preview` shows it at the top of the flyer
+- [ ] Run `logo:<a .gif or .webp>` — confirm "The logo must be a PNG or JPEG image" and the previous logo is kept
+- [ ] Run `logo:<an image over 4 MB>` — confirm "over 4 MB" and nothing changes
+- [ ] Run `logo:<image> remove_logo:true` together — confirm "not both" and nothing changes
+- [ ] Run `remove_logo:true` — confirm "Logo: *none*" and the preview no longer shows a logo
+- [ ] Run `background_color:#2b2d42 accent_color:#ffd166 text_color:#ffffff` — confirm the preview uses those colours
+- [ ] Run `background_color:teal` — confirm the "isn't a colour" error and nothing is saved (including any other options in the same command)
+- [ ] Run `background_color:default` — confirm the background goes back to the default and shows "*(default)*"
+- [ ] In a second server, run with no options — confirm its flyer settings (and logo) are independent of the first server's
+
+### 3.9x `/admin flyer preview`
+
+**What it does:** Shows an ephemeral preview of the flyer using the current settings and the server's next upcoming event (or a sample event if there isn't one). Works even while flyers are switched off. Posts nothing to Discord channels or Facebook.
+
+- [ ] With no upcoming events — confirm a flyer image appears with "Preview using a sample event"
+- [ ] With an upcoming event — confirm the preview shows that event's details and the reply names it
+- [ ] With flyers off — confirm the reply notes flyers are currently **off** and how to turn them on
+- [ ] With neither a Discord invite nor a Facebook Page configured (3.9u) — confirm the flyer has no QR code row at all; with just one configured, confirm only that QR code appears
 
 ## 3.10 `/room` — Private Rooms
 
