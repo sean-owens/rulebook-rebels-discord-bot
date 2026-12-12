@@ -47,7 +47,7 @@ vi.mock('../src/utils/boardGameChallenge', async (importOriginal) => ({
 }));
 
 import * as client from '../src/social/facebookClient';
-import { renderRevealCard } from '../src/flyer/challengeCard';
+import { renderHintCard, renderRevealCard } from '../src/flyer/challengeCard';
 import { selectChallengeGame } from '../src/utils/boardGameChallenge';
 import {
   REPLY_AMBIGUOUS,
@@ -58,7 +58,7 @@ import {
   checkAndAdvanceFacebookChallenges,
   facebookChallengeBlocker,
   fetchBoxArt,
-  formatRevealLabel,
+  formatScheduleLabel,
   judgeGuess,
   pollFacebookChallengeComments,
   postFacebookReveal,
@@ -137,12 +137,12 @@ describe('facebookChallengeBlocker', () => {
   });
 });
 
-describe('formatRevealLabel', () => {
+describe('formatScheduleLabel', () => {
   it('formats the weekday and hour in the guild timezone, not UTC', () => {
     // 22:00 UTC Saturday is 6 PM Saturday in New York (behind UTC).
-    expect(formatRevealLabel(new Date('2026-08-29T22:00:00Z'), 'America/New_York')).toBe('Saturday at 6 PM');
+    expect(formatScheduleLabel(new Date('2026-08-29T22:00:00Z'), 'America/New_York')).toBe('Saturday at 6 PM');
     // ...and 01:00 UTC Sunday is still Saturday 9 PM there.
-    expect(formatRevealLabel(new Date('2026-08-30T01:00:00Z'), 'America/New_York')).toBe('Saturday at 9 PM');
+    expect(formatScheduleLabel(new Date('2026-08-30T01:00:00Z'), 'America/New_York')).toBe('Saturday at 9 PM');
   });
 });
 
@@ -420,6 +420,21 @@ describe('checkAndAdvanceFacebookChallenges', () => {
       'challenge-hint.png',
     );
     expect((await getActiveFacebookChallenge(GUILD))?.hintsPostedCount).toBe(2);
+  });
+
+  it('gives the hint card the locked hints still to come, their unlock times, and the Discord invite', async () => {
+    await enableFacebookChallenge();
+    await checkAndAdvanceFacebookChallenges(MONDAY_8AM);
+
+    expect(vi.mocked(renderHintCard).mock.calls[0][0]).toMatchObject({
+      hintIndex: 1,
+      upcoming: [
+        { index: 2, unlockLabel: 'Wednesday at 8 AM' },
+        { index: 3, unlockLabel: 'Friday at 8 AM' },
+      ],
+      revealLabel: 'Saturday at 6 PM',
+      discordUrl: 'https://discord.gg/rebels',
+    });
   });
 
   it('reveals on schedule, after settling outstanding guesses', async () => {

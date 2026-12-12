@@ -743,17 +743,27 @@ export function decideChallengeStep(
   return { kind: 'idle' };
 }
 
-// When `weekStart`'s cycle is scheduled to reveal — shown to players so they
-// know how long they have to guess (e.g. on the Facebook hint posts).
+// When a stage of `weekStart`'s cycle is scheduled — shown to players so they
+// know when the next hint unlocks and how long they have to guess (e.g. on
+// the Facebook challenge cards).
+export function challengeStageInstant(
+  config: GuildConfig,
+  weekStart: string,
+  stage: 1 | 2 | 3 | 'reveal',
+): Date {
+  const [weekday, hour] =
+    stage === 1
+      ? [config.challengeClue1Weekday, config.challengeClue1Hour]
+      : stage === 2
+        ? [config.challengeClue2Weekday, config.challengeClue2Hour]
+        : stage === 3
+          ? [config.challengeClue3Weekday, config.challengeClue3Hour]
+          : [config.challengeRevealWeekday, config.challengeRevealHour];
+  return new Date(stageInstant(weekStart, stageDayOffset(config.challengeFrequency, weekday), hour, config.timezone));
+}
+
 export function revealInstantFor(config: GuildConfig, weekStart: string): Date {
-  return new Date(
-    stageInstant(
-      weekStart,
-      stageDayOffset(config.challengeFrequency, config.challengeRevealWeekday),
-      config.challengeRevealHour,
-      config.timezone,
-    ),
-  );
+  return challengeStageInstant(config, weekStart, 'reveal');
 }
 
 // Polled from the existing hourly ready.ts loop — see decideChallengeStep for

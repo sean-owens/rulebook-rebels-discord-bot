@@ -5,6 +5,8 @@ import fs from 'fs';
 import path from 'path';
 import satori from 'satori';
 import { Resvg } from '@resvg/resvg-js';
+import QRCode from 'qrcode';
+import { BrandIcon } from './brandIcons';
 
 // Fonts live in assets/fonts (SIL Open Font License, see the OFL-*.txt files
 // there), resolved relative to this file so it works from both src/ (tests,
@@ -76,6 +78,22 @@ export function truncateText(value: string, maxChars: number): string {
 export function fontSizeFor(value: string, tiers: [number, number][]): number {
   for (const [maxLength, size] of tiers) if (value.length <= maxLength) return size;
   return tiers[tiers.length - 1][1];
+}
+
+// A QR code framed in a platform's brand colour, with its logo and name above
+// (used on event flyers and the Facebook challenge cards).
+export async function brandQrCard(url: string, icon: BrandIcon, qrSize = 200): Promise<El> {
+  const qr = await QRCode.toBuffer(url, { margin: 1, width: qrSize * 2, errorCorrectionLevel: 'M' });
+  const iconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#ffffff" d="${icon.path}"/></svg>`;
+  return div(
+    { flexDirection: 'column', alignItems: 'center', backgroundColor: icon.color, borderRadius: 24, padding: '14px 14px 16px' },
+    div(
+      { alignItems: 'center', marginBottom: 12 },
+      img(dataUrl('image/svg+xml', Buffer.from(iconSvg)), { width: 44, height: 44, marginRight: 12 }),
+      text({ fontSize: 36, fontWeight: 900, color: '#ffffff' }, icon.label),
+    ),
+    div({ backgroundColor: '#ffffff', borderRadius: 14, padding: 10 }, img(dataUrl('image/png', qr), { width: qrSize, height: qrSize })),
+  );
 }
 
 export async function renderToPng(tree: El, width: number, height: number): Promise<Buffer> {
