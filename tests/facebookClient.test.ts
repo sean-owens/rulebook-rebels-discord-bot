@@ -1,0 +1,140 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import {
+  createPagePost,
+  updatePagePost,
+  deletePagePost,
+  fetchPageName,
+  describeFacebookError,
+  FacebookApiError,
+  FACEBOOK_GRAPH_API_VERSION,
+} from '../src/social/facebookClient';
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+}
+
+describe('facebookClient', () => {
+  let fetchMock: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('createPagePost POSTs the message to the Page feed and returns the new post ID', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ id: '111_222' }));
+
+    const id = await createPagePost('111', 'secret-token', 'Hello Facebook');
+
+    expect(id).toBe('111_222');
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe(`https://graph.facebook.com/${FACEBOOK_GRAPH_API_VERSION}/111/feed`);
+    expect(init.method).toBe('POST');
+    expect(new URLSearchParams(init.body).get('message')).toBe('Hello Facebook');
+  });
+
+  it('sends the token in the Authorization header, never in the URL or body', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ id: '111_222' }));
+
+    await createPagePost('111', 'secret-token', 'Hello');
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(init.headers.Authorization).toBe('Bearer secret-token');
+    expect(url).not.toContain('secret-token');
+    expect(String(init.body)).not.toContain('secret-token');
+  });
+
+  it('updatePagePost POSTs the new message to the post itself', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ success: true }));
+
+    await updatePagePost('111_222', 'tok', 'Edited');
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toMatch(/\/111_222$/);
+    expect(init.method).toBe('POST');
+    expect(new URLSearchParams(init.body).get('message')).toBe('Edited');
+  });
+
+  it('deletePagePost sends a DELETE to the post', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ success: true }));
+
+    await deletePagePost('111_222', 'tok');
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toMatch(/\/111_222$/);
+    expect(init.method).toBe('DELETE');
+  });
+
+  it('fetchPageName GETs the Page name field', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ name: 'Rulebook Rebels', id: '111' }));
+
+    expect(await fetchPageName('111', 'tok')).toBe('Rulebook Rebels');
+    expect(fetchMock.mock.calls[0][0]).toMatch(/\/111\?fields=name$/);
+    expect(fetchMock.mock.calls[0][1].method).toBe('GET');
+  });
+
+  it('throws a FacebookApiError carrying the Graph error code on an error response', async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ error: { message: 'Error validating access token', code: 190 } }, 400),
+    );
+
+    const err = await createPagePost('111', 'tok', 'x').catch((e) => e);
+
+    expect(err).toBeInstanceOf(FacebookApiError);
+    expect(err.code).toBe(190);
+    expect(err.message).toContain('invalid or expired');
+  });
+
+  it('falls back to the HTTP status when an error response has no JSON body', async () => {
+    fetchMock.mockResolvedValueOnce(new Response('<html>Bad gateway</html>', { status: 502 }));
+
+    const err = await createPagePost('111', 'tok', 'x').catch((e) => e);
+
+    expect(err).toBeInstanceOf(FacebookApiError);
+    expect(err.code).toBeNull();
+    expect(err.message).toBe('HTTP 502');
+  });
+
+  it('wraps network failures in a FacebookApiError', async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError('fetch failed'));
+
+    const err = await createPagePost('111', 'tok', 'x').catch((e) => e);
+
+    expect(err).toBeInstanceOf(FacebookApiError);
+    expect(err.message).toBe('could not reach Facebook');
+  });
+
+  it('reports a timeout distinctly from other network failures', async () => {
+    fetchMock.mockRejectedValueOnce(Object.assign(new Error('timed out'), { name: 'TimeoutError' }));
+
+    const err = await createPagePost('111', 'tok', 'x').catch((e) => e);
+
+    expect(err.message).toBe('Facebook took too long to respond');
+  });
+});
+
+describe('describeFacebookError', () => {
+  it('explains an invalid/expired token (code 190)', () => {
+    expect(describeFacebookError(190, 'raw')).toContain('invalid or expired');
+  });
+
+  it.each([10, 200])('explains a missing permission (code %i)', (code) => {
+    expect(describeFacebookError(code, 'raw')).toContain('pages_manage_posts');
+  });
+
+  it.each([4, 17, 32, 613])('explains rate limiting (code %i)', (code) => {
+    expect(describeFacebookError(code, 'raw')).toContain('rate-limiting');
+  });
+
+  it('passes through the raw message for other codes', () => {
+    expect(describeFacebookError(100, 'Unsupported post request')).toBe('Unsupported post request');
+  });
+
+  it('never returns an empty reason', () => {
+    expect(describeFacebookError(null, '')).toBe('unknown Facebook error');
+  });
+});

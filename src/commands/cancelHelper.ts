@@ -3,6 +3,8 @@ import { GameNight } from '../utils/storage';
 import { findGamesByEvent, removeGamesByEvent } from '../utils/gameStorage';
 import { removeAllRequestsForEvent } from '../utils/libraryStorage';
 import { ensureGameNightTags, resolvedGameNightTag } from '../utils/gameNightTags';
+import { getGuildConfig } from '../utils/config';
+import { isPostedToFacebook, markGameNightCancelledOnFacebook } from '../social/facebookPublisher';
 
 export async function cleanupCancelledNight(client: Client, gn: GameNight): Promise<void> {
   // Delete individual game card messages first (they may be in channels other than eventChannelId)
@@ -56,6 +58,12 @@ export async function cleanupCancelledNight(client: Client, gn: GameNight): Prom
     } catch {
       /* already deleted/archived */
     }
+  }
+
+  // Mark (rather than delete) the Facebook post, so anyone who saw the event
+  // there finds out it's off. Best-effort — failures are logged by the publisher.
+  if (isPostedToFacebook(gn)) {
+    await markGameNightCancelledOnFacebook(gn, await getGuildConfig(gn.guildId));
   }
 
   // Purge all stored game suggestions and library requests for this event

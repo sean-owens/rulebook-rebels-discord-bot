@@ -29,6 +29,13 @@ import { updateGameListPin, updateRequestPin, updateHubPin } from '../utils/requ
 import { findGamesByEvent, upsertGame, GameSuggestion } from '../utils/gameStorage';
 import { buildGameEmbed, buildGameButtons, buildBggAttachment } from '../utils/gameEmbeds';
 import { MAX_GREETERS } from '../utils/greeters';
+import {
+  isPostedToFacebook,
+  publishGameNightToFacebook,
+  removeGameNightFromFacebook,
+  shouldPostToFacebook,
+  syncGameNightToFacebook,
+} from '../social/facebookPublisher';
 
 export const data = new SlashCommandBuilder()
   .setName('event')
@@ -182,6 +189,7 @@ export async function handleCreate(interaction: ChatInputCommandInteraction): Pr
   const location = interaction.options.getString('location') ?? (defaults.defaultLocation || 'TBD');
   const link = interaction.options.getString('link') ?? '';
   const description = interaction.options.getString('description') ?? defaults.defaultDescription;
+  const facebookOption = interaction.options.getBoolean('facebook');
 
   const timeZone = defaults.timezone;
 
@@ -368,7 +376,22 @@ export async function handleCreate(interaction: ChatInputCommandInteraction): Pr
     console.warn('Could not post RSVP embed:', err);
   }
 
+  // Saved before the Facebook publish, so RSVP button clicks on the embed just
+  // posted above can find the event even if Facebook is slow to respond.
   await upsertGameNight(gn);
+
+  let facebookNote = '';
+  if (shouldPostToFacebook(facebookOption, defaults)) {
+    const result = await publishGameNightToFacebook(gn, defaults);
+    if (result.status === 'posted') {
+      gn.facebookPostId = result.postId;
+      gn.facebookPageId = result.pageId;
+      await upsertGameNight(gn);
+      facebookNote = '\nAlso posted to Facebook.';
+    } else {
+      facebookNote = `\n⚠️ Couldn't post to Facebook: ${result.reason}. Retry with \`/host event edit id:${gn.id} facebook:true\`.`;
+    }
+  }
 
   // Initialize pinned embeds in the event channel right away (even while empty)
   if (gn.eventChannelId) {
@@ -385,7 +408,7 @@ export async function handleCreate(interaction: ChatInputCommandInteraction): Pr
   }
 
   await interaction.editReply(
-    `Event created for **${date}** at **${time}**! RSVP embed posted in ${announcementMention || `<#${gn.channelId}>`}.`,
+    `Event created for **${date}** at **${time}**! RSVP embed posted in ${announcementMention || `<#${gn.channelId}>`}.${facebookNote}`,
   );
 }
 
@@ -424,6 +447,7 @@ export async function handleEdit(interaction: ChatInputCommandInteraction): Prom
   const newLocation = interaction.options.getString('location');
   const newLink = interaction.options.getString('link');
   const newDescription = interaction.options.getString('description');
+  const facebookOption = interaction.options.getBoolean('facebook');
 
   if (
     newTitle === null &&
@@ -432,7 +456,8 @@ export async function handleEdit(interaction: ChatInputCommandInteraction): Prom
     newRawEndTime === null &&
     newLocation === null &&
     newLink === null &&
-    newDescription === null
+    newDescription === null &&
+    facebookOption === null
   ) {
     await interaction.reply({
       content: 'Provide at least one field to update.',
@@ -441,7 +466,8 @@ export async function handleEdit(interaction: ChatInputCommandInteraction): Prom
     return;
   }
 
-  const timeZone = (await getGuildConfig(gn.guildId)).timezone;
+  const config = await getGuildConfig(gn.guildId);
+  const timeZone = config.timezone;
 
   const currentStart = new Date(gn.startTimeISO);
   const currentEnd = gn.endTimeISO ? new Date(gn.endTimeISO) : new Date(currentStart.getTime() + 4 * 60 * 60 * 1000);
@@ -580,10 +606,49 @@ export async function handleEdit(interaction: ChatInputCommandInteraction): Prom
     }
   }
 
+  const facebookNote = await applyFacebookEdit(gn, config, facebookOption, displayChanged);
+
   await upsertGameNight(gn);
   await updateAnnouncementPin(interaction.client, gn.guildId).catch(() => null);
 
-  await interaction.editReply(`Event \`${id}\` updated.`);
+  await interaction.editReply(`Event \`${id}\` updated.${facebookNote}`);
+}
+
+// /host event edit's Facebook handling: `facebook:true` publishes an event that
+// isn't on Facebook yet (or refreshes one that is), `facebook:false` deletes the
+// post, and leaving it blank just keeps an existing post in sync with whatever
+// else changed. Mutates `gn`'s Facebook fields — the caller persists them — and
+// returns a line to append to the host's confirmation ('' when nothing happened).
+async function applyFacebookEdit(
+  gn: GameNight,
+  config: GuildConfig,
+  facebookOption: boolean | null,
+  displayChanged: boolean,
+): Promise<string> {
+  if (facebookOption === false) {
+    if (!isPostedToFacebook(gn)) return "\nThis event wasn't posted to Facebook, so there was nothing to remove.";
+    const result = await removeGameNightFromFacebook(gn);
+    if (result.status === 'failed') return `\n⚠️ Couldn't remove the Facebook post: ${result.reason}.`;
+    delete gn.facebookPostId;
+    delete gn.facebookPageId;
+    return '\nRemoved the Facebook post.';
+  }
+
+  if (facebookOption === true && !isPostedToFacebook(gn)) {
+    const result = await publishGameNightToFacebook(gn, config);
+    if (result.status === 'failed') return `\n⚠️ Couldn't post to Facebook: ${result.reason}.`;
+    gn.facebookPostId = result.postId;
+    gn.facebookPageId = result.pageId;
+    return '\nPosted to Facebook.';
+  }
+
+  if (isPostedToFacebook(gn) && (displayChanged || facebookOption === true)) {
+    const result = await syncGameNightToFacebook(gn, config);
+    if (result.status === 'failed') return `\n⚠️ Couldn't update the Facebook post: ${result.reason}.`;
+    return '\nFacebook post updated.';
+  }
+
+  return '';
 }
 
 // Guild-wide `openEventChannels` (see handleConfig below) only sets the default for *new*

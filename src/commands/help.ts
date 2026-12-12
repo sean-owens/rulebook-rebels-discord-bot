@@ -118,8 +118,8 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
             {
               name: '🎪  /host — Event & moderation tools',
               value: [
-                '`/host event create` — Schedule a new game night',
-                '`/host event edit` — Update an existing game night',
+                "`/host event create` — Schedule a new game night (`facebook:true` also posts it to the server's Facebook Page)",
+                '`/host event edit` — Update an existing game night (`facebook:true` posts it to Facebook, `facebook:false` removes that post)',
                 '`/host event cancel` — Cancel a game night',
                 '`/host event privacy` — Open or restrict one event\'s channel, overriding the server default',
                 '`/host event greeters` — Set, view, remove one, or clear all of this event\'s greeters — restricted to Light games, never seated together',
@@ -159,6 +159,8 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
                 '`/admin welcome greet` — Manually send the welcome message to a member',
                 '`/admin marketplace config` — Set the marketplace channel (Forum or Text) and negotiation mode',
                 '`/admin marketplace purge` — Delete old/closed marketplace listings',
+                '`/admin facebook config` — Connect a Facebook Page that events are mirrored to, set whether new events post there by default, and the Discord invite link shown on posts',
+                '`/admin facebook test` — Check the bot can reach the configured Facebook Page (posts nothing)',
               ].join('\n'),
             },
             {

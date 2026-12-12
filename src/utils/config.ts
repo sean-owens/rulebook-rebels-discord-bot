@@ -156,6 +156,18 @@ export interface GuildConfig {
   // read it via bggAutoSyncDaysFor() so those servers get the default rather than
   // an undefined that would silently disable the feature.
   bggAutoSyncDays?: number;
+  // Facebook Page that events are mirrored to (see src/social/facebookPublisher.ts),
+  // set via /admin facebook config. Distinct from facebookGroupUrl above, which is
+  // just a link shown in the welcome message. Only the numeric Page ID lives here —
+  // the Page access token is a secret and comes from the FACEBOOK_PAGE_TOKEN_<pageId>
+  // env var. Optional (unset = not connected) since older guild records lack it.
+  facebookPageId?: string;
+  // What /host event create's `facebook` option defaults to when the host leaves it
+  // blank. Off unless an admin opts in, since posts are public outside Discord.
+  facebookPostByDefault?: boolean;
+  // Invite link appended to every Facebook post so people seeing it there can join
+  // the server to RSVP. Unset = the post just omits that line.
+  discordInviteUrl?: string;
 }
 
 // On by default: a member who linked BGG and imported once expects their library to
