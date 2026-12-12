@@ -67,6 +67,9 @@ export interface HintCardContent {
 
 export interface RevealCardContent {
   title: string;
+  // When this reveal was posted, e.g. "December 12, 2026" — reveal posts are
+  // kept on the Page as a record, so each one says which challenge it was.
+  dateLabel: string;
   boxArt: ChallengeImage | null;
   correctCount: number;
   logo: FlyerLogo | null;
@@ -218,6 +221,7 @@ export async function buildRevealCardTree(content: RevealCardContent): Promise<E
       { fontFamily: 'Heading', fontSize: fontSizeFor(title, [[14, 104], [22, 80], [34, 60], [48, 48]]), color: P.text, lineHeight: 1.05, marginTop: 18 },
       title,
     ),
+    text({ fontSize: 30, fontWeight: 700, color: P.muted, marginTop: 8 }, `Revealed ${content.dateLabel}`),
     div(
       { alignItems: 'center', justifyContent: 'center', width: '100%', flexGrow: 1, flexShrink: 1, minHeight: 0, overflow: 'hidden', padding: '20px 0' },
       ...(content.boxArt

@@ -2893,6 +2893,7 @@ Text channels have no forum tags and no thread is created for a listing — each
 - [ ] 👑 Run as non-admin — confirm "requires Manage Server permission"
 - [ ] Run with no options — confirm it shows the current channel ("*not set*" if none), enabled state, **Frequency: Weekly**, "Cleanup old posts on new cycle: **No**", and all 4 schedule lines (hint 1/2/3 + reveal, each as "Weekday Hour[am/pm]") — confirm nothing is auto-created just from viewing config
 - [ ] Run with `cleanup_old_posts:true` — confirm the reply shows "Cleanup old posts on new cycle: **Yes**" and no other setting changes
+- [ ] With the Facebook challenge also on, confirm that line adds "(on Facebook, hint posts only — reveal posts are kept)"
 - [ ] With no Facebook Page connected, run with `facebook:true` — confirm the reply shows "Facebook challenge (separate game, same schedule): **Yes**" plus a "⚠️ The Facebook challenge can't run yet" warning naming what's missing (`/admin facebook config`, or the `FACEBOOK_PAGE_TOKEN_<pageId>` env var)
 - [ ] With the Page and token set up (3.9u), run with `facebook:true` — confirm no warning appears; then run `facebook:false` and confirm it shows **No** (see 4.11 for the challenge itself)
 - [ ] Run with a non-text channel (e.g. a voice or forum channel) as `channel` — confirm "The challenge channel must be a **Text Channel**" and nothing is saved
@@ -3486,7 +3487,9 @@ It's **anonymous**: Facebook doesn't give the bot commenters' names, so there's 
 - [ ] Comment just the shared base of a multi-game title (if the answer has one) — confirm the "🤔 That could be more than one game" reply
 - [ ] At hint 2 and hint 3, confirm new posts appear with every hint so far, and the caption reports the correct-guess count so far ("Nobody has solved it yet" if none)
 - [ ] Comment on an **older** hint post of the same cycle — confirm that guess is still answered
-- [ ] At the reveal time, confirm a reveal post shows "The answer was …", the box art, the correct-guess count and the "Play on our Discord" line, with the BGG link in the caption. Confirm later comments on the hint posts are no longer answered.
+- [ ] At the reveal time, confirm a reveal post shows "THE ANSWER WAS …", the box art, the correct-guess count and the Discord QR code, with the BGG link in the caption. Confirm later comments on the hint posts are no longer answered.
+- [ ] Confirm the reveal is dated: the card shows "Revealed <Month Day, Year>" and the caption's first line ends "(revealed <Month Day, Year>)", using the server's timezone. A reveal posting just after midnight UTC on an evening in the Americas should still show that evening's date.
+- [ ] With `cleanup_old_posts:true` (3.9s), when the **next** cycle's hint 1 posts, confirm the previous cycle's three Facebook **hint** posts are deleted from the Page and its **reveal post is kept**. With it off, confirm nothing is deleted.
 - [ ] Remove the Page's token env var while the challenge is on — confirm nothing posts, the bot doesn't crash, and Railway logs show "[FacebookChallenge] Skipping guild … env var isn't set"
 - [ ] Turn the Facebook challenge on with the Discord challenge **off** — confirm the Facebook one still runs on the configured schedule
 

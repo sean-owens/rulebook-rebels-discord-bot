@@ -32,7 +32,15 @@ import {
   recordFacebookHintPosted,
   revealFacebookChallenge,
 } from '../utils/facebookChallengeStorage';
-import { createPagePhotoPost, getPostComments, hideComment, replyToComment, PageComment } from './facebookClient';
+import {
+  FacebookApiError,
+  PageComment,
+  createPagePhotoPost,
+  deletePagePost,
+  getPostComments,
+  hideComment,
+  replyToComment,
+} from './facebookClient';
 import { facebookTokenEnvVar, getFacebookPageToken } from './facebookPublisher';
 import { detectLogoMimeType, loadFlyerLogo } from '../flyer/eventFlyer';
 import { ChallengeImage, correctGuessesLabel, renderHintCard, renderRevealCard } from '../flyer/challengeCard';
@@ -107,15 +115,22 @@ export function buildHintCaption(
   return lines.join('\n');
 }
 
+// "December 12, 2026" in the guild's timezone — dates the reveal posts, which
+// stay on the Page as a record of past challenges.
+export function formatDateLabel(instant: Date, timeZone: string): string {
+  return instant.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone });
+}
+
 export function buildRevealCaption(
   challenge: Pick<FacebookChallenge, 'title' | 'bggLink' | 'correctCommentIds'>,
+  dateLabel: string,
   inviteUrl?: string,
 ): string {
   const count = challenge.correctCommentIds.length;
   const solved =
     count === 0 ? 'Nobody guessed it this time' : `${count} correct guess${count === 1 ? '' : 'es'} — nice work`;
   const lines = [
-    `🎉 The answer was: ${challenge.title}!`,
+    `🎉 The answer was: ${challenge.title}! (revealed ${dateLabel})`,
     '',
     `${solved}. Thanks for playing — a new challenge starts next cycle.`,
     '',
@@ -187,20 +202,54 @@ export async function postFacebookReveal(
   const latest = (await getFacebookChallengesForGuild(challenge.guildId)).find((c) => c.id === challenge.id) ?? challenge;
 
   try {
+    // The actual posting date, which also stays right for a late (catch-up) reveal.
+    const dateLabel = formatDateLabel(new Date(), config.timezone);
     const image = await renderRevealCard({
       title: latest.title,
+      dateLabel,
       boxArt: await fetchBoxArt(latest.boxArtUrls),
       correctCount: latest.correctCommentIds.length,
       logo: await loadFlyerLogo(config),
       discordUrl: config.discordInviteUrl || undefined,
     });
-    const caption = buildRevealCaption(latest, config.discordInviteUrl);
+    const caption = buildRevealCaption(latest, dateLabel, config.discordInviteUrl);
     const { postId } = await createPagePhotoPost(latest.pageId, tokenFor(latest), caption, image, 'challenge-reveal.png');
     await revealFacebookChallenge(latest.guildId, latest.id, postId);
   } catch (err) {
     if (!force) throw err;
     log(`Reveal post failed for ${latest.id} — marking it revealed anyway so the next cycle can start`, err);
     await revealFacebookChallenge(latest.guildId, latest.id);
+  }
+}
+
+// Graph API "invalid parameter" — what deleting an already-deleted post returns.
+const OBJECT_MISSING_CODE = 100;
+
+// The Facebook side of the guild's cleanup_old_posts setting (see the Discord
+// challenge's cleanupPreviousChallengePosts): when a new cycle starts, deletes
+// the immediately preceding cycle's hint posts. Unlike Discord, the reveal post
+// is kept — it's the post people engage with most, and deleting it would lose
+// that history from the Page. Best-effort: a failed delete is logged and
+// skipped, never blocking the new cycle.
+async function cleanupPreviousFacebookHints(guildId: string): Promise<void> {
+  const previous = (await getFacebookChallengesForGuild(guildId))
+    .filter((c) => c.revealed)
+    .sort((a, b) => (a.weekStart < b.weekStart ? 1 : -1))[0];
+  if (!previous || previous.hintPostIds.length === 0) return;
+
+  const token = getFacebookPageToken(previous.pageId);
+  if (!token) {
+    log(`Can't clean up ${previous.id}'s hint posts — no token for Page ${previous.pageId}`);
+    return;
+  }
+  for (const postId of previous.hintPostIds) {
+    try {
+      await deletePagePost(postId, token);
+    } catch (err) {
+      if (!(err instanceof FacebookApiError && err.code === OBJECT_MISSING_CODE)) {
+        log(`Failed to delete old hint post ${postId} for guild ${guildId}`, err);
+      }
+    }
   }
 }
 
@@ -218,6 +267,7 @@ async function startFacebookChallenge(guildId: string, config: GuildConfig, peri
     log(`No BGG catalog entries available — skipping guild ${guildId}`);
     return;
   }
+  if (config.challengeCleanupOldPosts) await cleanupPreviousFacebookHints(guildId);
   const challenge = await createFacebookChallenge(guildId, {
     weekStart: periodStart,
     pageId: config.facebookPageId!,
