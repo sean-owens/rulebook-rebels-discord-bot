@@ -1,0 +1,321 @@
+// The Facebook "Guess the Board Game" challenge: a second, anonymous run of
+// the Discord challenge (src/utils/boardGameChallenge.ts) on the guild's
+// Facebook Page — its own game, the same schedule, guesses made as comments.
+//
+// Anonymous by necessity: with Standard Access, the Graph API returns a
+// comment's author only for people with a role on the Meta app, so there's no
+// per-player scoring or leaderboard here. Correct guesses are counted, hidden
+// (hidden comments stay visible to their author and the author's friends, and
+// so do replies under them — verified against the live API 2026-12-12), and
+// confirmed with a ✅ reply only the guesser can see.
+//
+// Comments are polled (see pollFacebookChallengeComments) rather than
+// delivered by webhook: development-mode Meta apps only receive webhooks for
+// people with a role on the app, i.e. not the players.
+import { GuildConfig, getGuildConfig, getGuildIdsWithConfig } from '../utils/config';
+import {
+  classifyGuessMatch,
+  decideChallengeStep,
+  findDisambiguationCandidates,
+  generateClues,
+  revealInstantFor,
+  selectChallengeGame,
+} from '../utils/boardGameChallenge';
+import { getChallengesForGuild as getDiscordChallenges } from '../utils/boardGameChallengeStorage';
+import {
+  FacebookChallenge,
+  createFacebookChallenge,
+  getActiveFacebookChallenge,
+  getFacebookChallengesForGuild,
+  getRecentFacebookGameIds,
+  recordFacebookGuesses,
+  recordFacebookHintPosted,
+  revealFacebookChallenge,
+} from '../utils/facebookChallengeStorage';
+import { createPagePhotoPost, getPostComments, hideComment, replyToComment, PageComment } from './facebookClient';
+import { facebookTokenEnvVar, getFacebookPageToken } from './facebookPublisher';
+import { detectLogoMimeType, flyerThemeFor, loadFlyerLogo } from '../flyer/eventFlyer';
+import { ChallengeImage, correctGuessesLabel, renderHintCard, renderRevealCard } from '../flyer/challengeCard';
+
+export const FACEBOOK_CHALLENGE_POLL_MS = 60_000;
+
+export const REPLY_CORRECT = '✅ Correct! Your guess is hidden so it stays a secret until the reveal.';
+export const REPLY_WRONG = '❌ Not it — keep guessing!';
+export const REPLY_AMBIGUOUS = '🤔 That could be more than one game — comment again with the full title!';
+
+// BGG's full-size images are originals straight from uploaders and can be
+// large; anything over this falls back to the next (smaller) URL.
+const BOX_ART_MAX_BYTES = 15 * 1024 * 1024;
+const BOX_ART_TIMEOUT_MS = 15_000;
+
+function log(message: string, err?: unknown): void {
+  console.warn(`[FacebookChallenge] ${message}`, err ?? '');
+}
+
+// Why the Facebook challenge can't run for this guild right now, or null if it can.
+export function facebookChallengeBlocker(
+  config: Pick<GuildConfig, 'facebookChallengeEnabled' | 'facebookPageId'>,
+  env: NodeJS.ProcessEnv = process.env,
+): string | null {
+  if (!config.facebookChallengeEnabled) return 'the Facebook challenge is turned off';
+  if (!config.facebookPageId) return 'no Facebook Page is connected (`/admin facebook config`)';
+  if (!getFacebookPageToken(config.facebookPageId, env)) {
+    return `the \`${facebookTokenEnvVar(config.facebookPageId)}\` env var isn't set`;
+  }
+  return null;
+}
+
+// "Saturday at 6 PM" in the guild's timezone — stages only ever fire on the hour.
+export function formatRevealLabel(instant: Date, timeZone: string): string {
+  const weekday = instant.toLocaleDateString('en-US', { weekday: 'long', timeZone });
+  const hour = instant.toLocaleTimeString('en-US', { hour: 'numeric', hour12: true, timeZone });
+  return `${weekday} at ${hour}`;
+}
+
+export type GuessVerdict = 'correct' | 'ambiguous' | 'wrong';
+
+// Same matching rules as the Discord challenge (typo/word-order/subtitle
+// forgiveness — see classifyGuessMatch). Facebook has no dropdown for the
+// Discord version's "which did you mean?" prompt, so an ambiguous base-title
+// guess just gets asked for the full title instead.
+export function judgeGuess(guess: string, challenge: Pick<FacebookChallenge, 'title' | 'bggId'>): GuessVerdict {
+  const tier = classifyGuessMatch(guess, challenge.title);
+  if (tier === 'none') return 'wrong';
+  if (tier === 'base' && findDisambiguationCandidates(guess, challenge.bggId).length > 1) return 'ambiguous';
+  return 'correct';
+}
+
+export function buildHintCaption(
+  challenge: Pick<FacebookChallenge, 'clues' | 'correctCommentIds'>,
+  hintIndex: 1 | 2 | 3,
+  revealLabel: string,
+  inviteUrl?: string,
+): string {
+  const lines = [`🎲 Guess the Board Game — Hint ${hintIndex} of 3`, ''];
+  challenge.clues.slice(0, hintIndex).forEach((clue, i) => lines.push(`Hint ${i + 1}: ${clue}`));
+  lines.push('');
+  if (hintIndex > 1) {
+    const count = challenge.correctCommentIds.length;
+    lines.push(count === 0 ? "Nobody has solved it yet — here's another hint!" : `${correctGuessesLabel(count)}!`);
+  }
+  lines.push(
+    "💬 Comment your guess below! Correct guesses are hidden so nobody gets spoiled, and you'll get a ✅ reply.",
+    `⏰ Answer revealed ${revealLabel}.`,
+  );
+  if (inviteUrl) lines.push('', `🏆 Want points and a leaderboard? Play the Discord version: ${inviteUrl}`);
+  lines.push('', 'Game data from BoardGameGeek — https://boardgamegeek.com');
+  return lines.join('\n');
+}
+
+export function buildRevealCaption(
+  challenge: Pick<FacebookChallenge, 'title' | 'bggLink' | 'correctCommentIds'>,
+  inviteUrl?: string,
+): string {
+  const count = challenge.correctCommentIds.length;
+  const solved =
+    count === 0 ? 'Nobody guessed it this time' : `${count} correct guess${count === 1 ? '' : 'es'} — nice work`;
+  const lines = [
+    `🎉 The answer was: ${challenge.title}!`,
+    '',
+    `${solved}. Thanks for playing — a new challenge starts next cycle.`,
+    '',
+    `More about this game on BoardGameGeek: ${challenge.bggLink}`,
+  ];
+  if (inviteUrl) lines.push('', `🏆 Want points and a leaderboard? Play the Discord version: ${inviteUrl}`);
+  return lines.join('\n');
+}
+
+// Best-effort download of the BGG box art for the reveal card: tries each URL
+// in order (full-size first) and returns null — the card renders without art —
+// if none works.
+export async function fetchBoxArt(urls: string[]): Promise<ChallengeImage | null> {
+  for (const url of urls) {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(BOX_ART_TIMEOUT_MS) });
+      if (!res.ok) continue;
+      const data = Buffer.from(await res.arrayBuffer());
+      if (data.length > BOX_ART_MAX_BYTES) continue;
+      const mimeType = detectLogoMimeType(data);
+      if (mimeType) return { data, mimeType };
+    } catch (err) {
+      log(`Could not download box art ${url}`, err);
+    }
+  }
+  return null;
+}
+
+// ── Posting ───────────────────────────────────────────────────────────────────
+
+function tokenFor(challenge: FacebookChallenge): string {
+  const token = getFacebookPageToken(challenge.pageId);
+  if (!token) throw new Error(`no access token for Facebook Page ${challenge.pageId} (${facebookTokenEnvVar(challenge.pageId)})`);
+  return token;
+}
+
+export async function postFacebookHint(
+  challenge: FacebookChallenge,
+  hintIndex: 1 | 2 | 3,
+  config: GuildConfig,
+): Promise<void> {
+  const revealLabel = formatRevealLabel(revealInstantFor(config, challenge.weekStart), config.timezone);
+  const image = await renderHintCard({
+    hintIndex,
+    clues: challenge.clues.slice(0, hintIndex),
+    revealLabel,
+    logo: await loadFlyerLogo(config),
+    theme: flyerThemeFor(config),
+  });
+  const caption = buildHintCaption(challenge, hintIndex, revealLabel, config.discordInviteUrl);
+  const { postId } = await createPagePhotoPost(challenge.pageId, tokenFor(challenge), caption, image, 'challenge-hint.png');
+  await recordFacebookHintPosted(challenge.guildId, challenge.id, hintIndex, postId);
+}
+
+// `force` is the stale-challenge safety net: the cycle is marked revealed even
+// if the reveal post fails, so a persistent Facebook problem can't block every
+// future cycle. A normal reveal that fails is simply retried next hour.
+export async function postFacebookReveal(
+  challenge: FacebookChallenge,
+  config: GuildConfig,
+  force = false,
+): Promise<void> {
+  // Settle any guesses still waiting so the reported count is final.
+  await processChallengeComments(challenge).catch((err) => log(`Final comment check failed for ${challenge.id}`, err));
+  const latest = (await getFacebookChallengesForGuild(challenge.guildId)).find((c) => c.id === challenge.id) ?? challenge;
+
+  try {
+    const image = await renderRevealCard({
+      title: latest.title,
+      boxArt: await fetchBoxArt(latest.boxArtUrls),
+      correctCount: latest.correctCommentIds.length,
+      logo: await loadFlyerLogo(config),
+      theme: flyerThemeFor(config),
+    });
+    const caption = buildRevealCaption(latest, config.discordInviteUrl);
+    const { postId } = await createPagePhotoPost(latest.pageId, tokenFor(latest), caption, image, 'challenge-reveal.png');
+    await revealFacebookChallenge(latest.guildId, latest.id, postId);
+  } catch (err) {
+    if (!force) throw err;
+    log(`Reveal post failed for ${latest.id} — marking it revealed anyway so the next cycle can start`, err);
+    await revealFacebookChallenge(latest.guildId, latest.id);
+  }
+}
+
+async function startFacebookChallenge(guildId: string, config: GuildConfig, periodStart: string): Promise<void> {
+  // Never the game Discord is running: its active challenge and anything it
+  // started this period (Discord's schedule check runs first each tick — see
+  // ready.ts — so a same-tick Discord pick is already recorded).
+  const discordGames = (await getDiscordChallenges(guildId))
+    .filter((c) => !c.revealed || c.weekStart === periodStart)
+    .map((c) => c.bggId);
+  const exclude = new Set([...(await getRecentFacebookGameIds(guildId)), ...discordGames]);
+
+  const game = await selectChallengeGame(exclude);
+  if (!game) {
+    log(`No BGG catalog entries available — skipping guild ${guildId}`);
+    return;
+  }
+  const challenge = await createFacebookChallenge(guildId, {
+    weekStart: periodStart,
+    pageId: config.facebookPageId!,
+    bggId: game.id,
+    title: game.name,
+    clues: generateClues(game),
+    boxArtUrls: [game.image, game.thumbnail].filter((u): u is string => Boolean(u)),
+    bggLink: game.bggLink,
+  });
+  await postFacebookHint(challenge, 1, config);
+}
+
+// Hourly, right after the Discord challenge's own check (see ready.ts) —
+// applies the shared schedule (decideChallengeStep) to the Facebook track.
+export async function checkAndAdvanceFacebookChallenges(now = Date.now()): Promise<void> {
+  for (const guildId of await getGuildIdsWithConfig()) {
+    const config = await getGuildConfig(guildId);
+    if (!config.facebookChallengeEnabled) continue;
+    const blocker = facebookChallengeBlocker(config);
+    if (blocker) {
+      log(`Skipping guild ${guildId}: ${blocker}`);
+      continue;
+    }
+
+    try {
+      const active = await getActiveFacebookChallenge(guildId);
+      const startedPeriods = new Set((await getFacebookChallengesForGuild(guildId)).map((c) => c.weekStart));
+      const step = decideChallengeStep(config, active, startedPeriods, now);
+
+      if (step.kind === 'start') await startFacebookChallenge(guildId, config, step.periodStart);
+      else if (step.kind === 'hint') await postFacebookHint(active!, step.index, config);
+      else if (step.kind === 'reveal') await postFacebookReveal(active!, config);
+      else if (step.kind === 'force-reveal') await postFacebookReveal(active!, config, true);
+    } catch (err) {
+      log(`Schedule check failed for guild ${guildId}`, err);
+    }
+  }
+}
+
+// ── Guesses ───────────────────────────────────────────────────────────────────
+
+// Answers every not-yet-handled guess comment on the challenge's hint posts.
+// A correct guess is only recorded once it's confirmed hidden — if hiding
+// fails, the comment is left unprocessed and retried next poll, rather than
+// replying (which would draw attention to a still-visible answer).
+export async function processChallengeComments(challenge: FacebookChallenge): Promise<void> {
+  const token = tokenFor(challenge);
+  const seen = new Set(challenge.processedCommentIds);
+  const processed: string[] = [];
+  const correct: string[] = [];
+
+  for (const postId of challenge.hintPostIds) {
+    const comments: PageComment[] = await getPostComments(postId, token);
+    // Oldest first, so replies go out in the order people guessed.
+    const fresh = comments.filter((c) => !seen.has(c.id) && c.from?.id !== challenge.pageId).reverse();
+
+    for (const comment of fresh) {
+      const guess = comment.message?.trim() ?? '';
+      if (!guess) {
+        processed.push(comment.id); // a sticker/photo-only comment isn't a guess
+        continue;
+      }
+      const verdict = judgeGuess(guess, challenge);
+      if (verdict === 'correct') {
+        try {
+          await hideComment(comment.id, token);
+        } catch (err) {
+          log(`Could not hide correct guess ${comment.id} — will retry next poll`, err);
+          continue;
+        }
+        correct.push(comment.id);
+        await replyToComment(comment.id, token, REPLY_CORRECT).catch((err) =>
+          log(`Hid correct guess ${comment.id} but could not reply`, err),
+        );
+      } else {
+        await replyToComment(comment.id, token, verdict === 'ambiguous' ? REPLY_AMBIGUOUS : REPLY_WRONG).catch((err) =>
+          log(`Could not reply to guess ${comment.id}`, err),
+        );
+      }
+      processed.push(comment.id);
+    }
+  }
+
+  if (processed.length > 0) await recordFacebookGuesses(challenge.guildId, challenge.id, processed, correct);
+}
+
+let polling = false;
+
+// Every FACEBOOK_CHALLENGE_POLL_MS (see ready.ts). Skips a tick rather than
+// overlapping a slow previous one, so a comment is never handled twice.
+export async function pollFacebookChallengeComments(): Promise<void> {
+  if (polling) return;
+  polling = true;
+  try {
+    for (const guildId of await getGuildIdsWithConfig()) {
+      const config = await getGuildConfig(guildId);
+      if (facebookChallengeBlocker(config)) continue;
+      const active = await getActiveFacebookChallenge(guildId);
+      if (!active || active.hintsPostedCount === 0) continue;
+      await processChallengeComments(active).catch((err) => log(`Comment check failed for ${active.id}`, err));
+    }
+  } finally {
+    polling = false;
+  }
+}

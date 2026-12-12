@@ -6,7 +6,33 @@ import { cleanupExpiredShortLinks } from '../utils/shortLinkStorage';
 import { hydrateSellDrafts } from '../commands/marketplace';
 import { checkBggCatalogReminder } from '../utils/bggCatalogReminder';
 import { checkAndAdvanceChallengeSchedule } from '../utils/boardGameChallenge';
+import {
+  FACEBOOK_CHALLENGE_POLL_MS,
+  checkAndAdvanceFacebookChallenges,
+  pollFacebookChallengeComments,
+} from '../social/facebookChallenge';
 import { checkBggAutoSync } from '../utils/bggAutoSync';
+
+// Discord's challenge check runs first and the Facebook one only after it
+// settles, so a Facebook cycle starting in the same tick can see (and avoid)
+// the game Discord just picked.
+function advanceChallenges(client: Client, when: string): void {
+  checkAndAdvanceChallengeSchedule(client)
+    .catch((err) => console.warn(`Board game challenge schedule check failed${when}:`, err))
+    .finally(() =>
+      checkAndAdvanceFacebookChallenges().catch((err) =>
+        console.warn(`Facebook challenge schedule check failed${when}:`, err),
+      ),
+    );
+}
+
+// Guesses on the Facebook challenge arrive as Page comments, which have to be
+// polled (see facebookChallenge.ts for why there's no webhook).
+function scheduleFacebookChallengePolling(): void {
+  setInterval(() => {
+    pollFacebookChallengeComments().catch((err) => console.warn('Facebook challenge comment check failed:', err));
+  }, FACEBOOK_CHALLENGE_POLL_MS);
+}
 
 // Pure so it can be tested against a fixed `now` instead of the real wall clock.
 export function msUntilNextHour(now: Date): number {
@@ -24,7 +50,7 @@ function runHourlyChecks(client: Client): void {
   checkExpiredRooms(client).catch((err) => console.warn('Private room expiry check failed:', err));
   cleanupExpiredShortLinks().catch((err) => console.warn('Short link cleanup failed:', err));
   checkBggCatalogReminder(client).catch((err) => console.warn('BGG catalog reminder check failed:', err));
-  checkAndAdvanceChallengeSchedule(client).catch((err) => console.warn('Board game challenge schedule check failed:', err));
+  advanceChallenges(client, '');
   checkBggAutoSync(client).catch((err) => console.warn('BGG library auto-sync failed:', err));
 }
 
@@ -55,8 +81,9 @@ export function handleReady(client: Client): void {
   cleanupExpiredShortLinks().catch((err) => console.warn('Short link cleanup failed on startup:', err));
   hydrateSellDrafts().catch((err) => console.warn('Sell draft recovery failed on startup:', err));
   checkBggCatalogReminder(client).catch((err) => console.warn('BGG catalog reminder check failed on startup:', err));
-  checkAndAdvanceChallengeSchedule(client).catch((err) => console.warn('Board game challenge schedule check failed on startup:', err));
+  advanceChallenges(client, ' on startup');
   checkBggAutoSync(client).catch((err) => console.warn('BGG library auto-sync failed on startup:', err));
 
   scheduleHourlyChecks(client);
+  scheduleFacebookChallengePolling();
 }

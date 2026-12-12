@@ -3,12 +3,11 @@
 // function of its input (no Discord/Facebook/storage access) so it can be
 // previewed, tested, and regenerated on demand — flyers are never stored, just
 // re-rendered from the event's current details.
-import fs from 'fs';
-import path from 'path';
 import QRCode from 'qrcode';
-import satori from 'satori';
-import { Resvg } from '@resvg/resvg-js';
 import { BrandIcon, DISCORD_ICON, FACEBOOK_ICON } from './brandIcons';
+import { Child, El, dataUrl, div, fontSizeFor, img, renderToPng, text, truncateText } from './satoriKit';
+
+export { fontSizeFor, truncateText };
 
 // 4:5 portrait — the largest aspect Facebook shows uncropped in the feed.
 export const FLYER_WIDTH = 1080;
@@ -45,77 +44,11 @@ export interface FlyerContent {
   theme: FlyerTheme;
 }
 
-// Fonts live in assets/fonts (SIL Open Font License, see the OFL-*.txt files
-// there), resolved relative to this file so it works from both src/ (tests,
-// ts-node) and dist/ (production) regardless of the process's cwd.
-const FONT_DIR = path.join(__dirname, '..', '..', 'assets', 'fonts');
-type SatoriFont = { name: string; data: Buffer; weight: 700 | 900; style: 'normal' };
-let fontCache: SatoriFont[] | null = null;
-
-function loadFonts(): SatoriFont[] {
-  if (!fontCache) {
-    const font = (name: string, file: string, weight: 700 | 900): SatoriFont => ({
-      name,
-      data: fs.readFileSync(path.join(FONT_DIR, file)),
-      weight,
-      style: 'normal',
-    });
-    fontCache = [
-      font('Lato', 'Lato-Bold.ttf', 700),
-      font('Lato', 'Lato-Black.ttf', 900),
-      font('Heading', 'AlegreyaSansSC-Black.ttf', 900),
-    ];
-  }
-  return fontCache;
-}
-
-// ── Text fitting ──────────────────────────────────────────────────────────────
-// satori has no "shrink to fit", so long text is handled by picking a font size
-// from its length and hard-capping what's left. Tuned against the fonts above.
-
-export function truncateText(text: string, maxChars: number): string {
-  const clean = text.replace(/\s+/g, ' ').trim();
-  return clean.length <= maxChars ? clean : `${clean.slice(0, maxChars - 1).trimEnd()}…`;
-}
-
-// tiers: [maxLength, fontSize] in ascending maxLength order; the last tier's
-// size is used for anything longer.
-export function fontSizeFor(text: string, tiers: [number, number][]): number {
-  for (const [maxLength, size] of tiers) if (text.length <= maxLength) return size;
-  return tiers[tiers.length - 1][1];
-}
-
+// Text limits, tuned against the fonts in satoriKit.ts.
 export const TITLE_MAX_CHARS = 44;
 export const LOCATION_MAX_CHARS = 90;
 export const DESCRIPTION_MAX_CHARS = 200;
 const GROUP_NAME_MAX_CHARS = 32;
-
-// ── Element tree helpers ──────────────────────────────────────────────────────
-
-type Style = Record<string, string | number>;
-interface El {
-  type: string;
-  props: { style?: Style; src?: string; children?: Child | Child[] };
-}
-type Child = El | string;
-
-// flexShrink: 0 by default so blocks keep their natural height; only the body
-// region is allowed to shrink (and clips) if content runs long.
-function div(style: Style, ...children: Child[]): El {
-  return { type: 'div', props: { style: { display: 'flex', flexShrink: 0, ...style }, children } };
-}
-
-function text(style: Style, content: string): El {
-  return { type: 'div', props: { style: { flexShrink: 0, ...style }, children: content } };
-}
-
-function img(src: string, style: Style): El {
-  return { type: 'img', props: { src, style: { flexShrink: 0, ...style } } };
-}
-
-function dataUrl(mimeType: string, data: Buffer): string {
-  return `data:${mimeType};base64,${data.toString('base64')}`;
-}
 
 async function qrCard(url: string, icon: BrandIcon): Promise<El> {
   const qr = await QRCode.toBuffer(url, { margin: 1, width: 400, errorCorrectionLevel: 'M' });
@@ -227,13 +160,5 @@ export async function buildFlyerTree(content: FlyerContent): Promise<El> {
 }
 
 export async function renderFlyer(content: FlyerContent): Promise<Buffer> {
-  const tree = await buildFlyerTree(content);
-  // satori's types expect a React node; our plain element objects are the same
-  // shape React.createElement produces.
-  const svg = await satori(tree as unknown as Parameters<typeof satori>[0], {
-    width: FLYER_WIDTH,
-    height: FLYER_HEIGHT,
-    fonts: loadFonts(),
-  });
-  return Buffer.from(new Resvg(svg).render().asPng());
+  return renderToPng(await buildFlyerTree(content), FLYER_WIDTH, FLYER_HEIGHT);
 }

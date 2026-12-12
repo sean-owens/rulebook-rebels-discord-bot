@@ -26,6 +26,7 @@ import {
   getLeaderboard,
   updateChallengeChannel,
 } from './boardGameChallengeStorage';
+import { getActiveFacebookChallenge } from './facebookChallengeStorage';
 
 // Degraded stand-in for a live BGG lookup, built from whatever a past
 // successful lookup (this function's own writeback below, /library add,
@@ -99,12 +100,24 @@ async function cacheGameForFallback(game: BGGGame): Promise<void> {
 // itself is unreachable (see the retry handling in bgg.ts — this only fires
 // once that's already been exhausted), falls back to some other
 // previously-cached game rather than failing the whole cycle outright.
-export async function selectWeeklyGame(guildId: string): Promise<BGGGame | undefined> {
+// `alsoExclude` lets a caller rule out games beyond this guild's own Discord
+// history — e.g. the game currently running on the guild's Facebook challenge
+// (see src/social/facebookChallenge.ts), so the two never share an answer.
+export async function selectWeeklyGame(
+  guildId: string,
+  alsoExclude: ReadonlySet<string> = new Set(),
+): Promise<BGGGame | undefined> {
+  const recentIds = await getRecentGameIds(guildId, 52);
+  return selectChallengeGame(new Set([...recentIds, ...alsoExclude]));
+}
+
+// The pick itself, for any challenge track: a random top-ranked game not in
+// `excludeIds`, with the cache fallback described above.
+export async function selectChallengeGame(excludeIds: ReadonlySet<string>): Promise<BGGGame | undefined> {
   const pool = getTopRankedGames(500);
   if (pool.length === 0) return undefined;
 
-  const recentIds = await getRecentGameIds(guildId, 52);
-  const eligible = pool.filter((g) => !recentIds.has(g.id));
+  const eligible = pool.filter((g) => !excludeIds.has(g.id));
   const candidates = eligible.length > 0 ? eligible : pool; // pool exhausted — allow repeats rather than stall forever
 
   const pick = candidates[Math.floor(Math.random() * candidates.length)];
@@ -114,7 +127,7 @@ export async function selectWeeklyGame(guildId: string): Promise<BGGGame | undef
     return game;
   } catch (err) {
     console.warn(`[BoardGameChallenge] Live BGG lookup failed for ${pick.id}, falling back to cached game info:`, err);
-    return pickFromCache(recentIds);
+    return pickFromCache(new Set(excludeIds));
   }
 }
 
@@ -518,8 +531,9 @@ async function startNewChallenge(
   channelId: string,
   periodStart: string,
   cleanupOldPosts: boolean,
+  alsoExclude: ReadonlySet<string> = new Set(),
 ): Promise<void> {
-  const game = await selectWeeklyGame(guildId);
+  const game = await selectWeeklyGame(guildId, alsoExclude);
   if (!game) {
     console.warn(`[BoardGameChallenge] No BGG catalog entries available — skipping guild ${guildId}`);
     return;
@@ -627,11 +641,123 @@ function stageInstant(periodStart: string, dayOffset: number, hour: number, time
 // branch below.
 const START_NEW_CHALLENGE_GRACE_MS = 90 * 60 * 1000;
 
-// Polled from the existing hourly ready.ts loop (idempotent — safe to call
-// every tick, and safe to catch up after a missed tick/restart, since every
-// decision is guarded by state already stored on the WeeklyChallenge record
-// rather than a separate "did we already fire" timestamp; see
-// checkBggCatalogReminder for the precedent this follows).
+// The minimal progress a challenge record needs for scheduling — shared by
+// the Discord challenge (WeeklyChallenge) and the Facebook one
+// (FacebookChallenge in facebookChallengeStorage.ts), which run on the same
+// schedule with their own records.
+export interface ChallengeProgress {
+  weekStart: string;
+  hintsPostedCount: 0 | 1 | 2 | 3;
+}
+
+export type ChallengeStep =
+  | { kind: 'idle' }
+  | { kind: 'force-reveal' }
+  | { kind: 'start'; periodStart: string }
+  | { kind: 'hint'; index: 1 | 2 | 3 }
+  | { kind: 'reveal' };
+
+// "What's due right now?" decision for one challenge track, given the guild's
+// schedule config, its active (unrevealed) challenge if any, the weekStarts of
+// every challenge already created on that track, and the current instant.
+// No side effects — but `now` must really be now: which period is current is
+// read from the wall clock (see currentPeriodStart), so tests fake the clock
+// rather than passing an arbitrary `now`. Every decision is guarded by state stored on the
+// challenge record rather than a separate "did we already fire" timestamp, so
+// it's idempotent across ticks and catches up after a missed tick/restart
+// (see checkBggCatalogReminder for the precedent this follows). Callers own
+// the side effects for each step — see checkAndAdvanceChallengeSchedule below
+// (Discord) and src/social/facebookChallenge.ts (Facebook).
+export function decideChallengeStep(
+  config: GuildConfig,
+  active: ChallengeProgress | undefined,
+  startedPeriods: ReadonlySet<string>,
+  now: number,
+): ChallengeStep {
+  const periodMs = periodLengthDays(config.challengeFrequency) * 24 * 60 * 60 * 1000;
+
+  // Safety net: if a challenge is still unrevealed a full cycle after it
+  // started (e.g. the bot was down for an extended stretch), force the
+  // reveal now instead of leaving it stuck forever and blocking every
+  // future cycle's "no active challenge" creation check. `weekStart` must
+  // be interpreted as midnight in the guild's *own* timezone (via
+  // stageInstant, same as every other stage) — plain `new Date(weekStart)`
+  // reads it as UTC midnight instead, which for a zone behind UTC (e.g.
+  // America/New_York) pulls this threshold hours earlier than a true full
+  // cycle, and in daily mode (a 24h period) that error is large enough to
+  // fire before hint 2/3 ever got a chance to catch up.
+  if (active && now - stageInstant(active.weekStart, 0, 0, config.timezone) > periodMs) {
+    return { kind: 'force-reveal' };
+  }
+
+  if (!active) {
+    const periodStart = currentPeriodStart(config);
+    if (periodStart === undefined) return { kind: 'idle' };
+    const hint1Instant = stageInstant(
+      periodStart,
+      stageDayOffset(config.challengeFrequency, config.challengeClue1Weekday),
+      config.challengeClue1Hour,
+      config.timezone,
+    );
+    // Starting a brand-new cycle deliberately does NOT catch up like the
+    // stages below do — only fires within a short window of hint 1's
+    // actual moment (long enough to absorb the hourly check's own timing
+    // jitter, per the "Note on timing precision" in TESTING.md 4.9), not
+    // "any time after it, indefinitely." Once a cycle is already running,
+    // losing it to an outage is worse than posting late, so hint 2/3/
+    // reveal/hint-1-retry below still catch up no matter how overdue —
+    // but deciding whether to START one is different: if the moment's
+    // already passed (the bot was off, config/data just got reset, etc.),
+    // members reasonably expect it to wait for the next real occurrence,
+    // not suddenly post right now at an unexpected time.
+    if (now < hint1Instant || now - hint1Instant > START_NEW_CHALLENGE_GRACE_MS) return { kind: 'idle' };
+    // Guards against restarting the cycle later in the same period
+    // when the reveal is scheduled on/after hint 1's moment (e.g. a
+    // same-day testing schedule, or 'daily' mode where they're always
+    // the same day): right after a reveal, `active` is briefly
+    // undefined again, and hint 1's moment has already passed for the
+    // rest of the period, so the plain "!active" check above would
+    // otherwise fire again on the next tick and start a second
+    // challenge. Checking for an existing challenge this period
+    // (revealed or not) prevents that.
+    if (startedPeriods.has(periodStart)) return { kind: 'idle' };
+    return { kind: 'start', periodStart };
+  }
+
+  const stageDue = (weekday: number, hour: number): boolean =>
+    now >= stageInstant(active.weekStart, stageDayOffset(config.challengeFrequency, weekday), hour, config.timezone);
+
+  // hintsPostedCount 0 here means the challenge was created but hint 1 never
+  // actually posted (e.g. its destination was unavailable at that moment) —
+  // retry it rather than leaving the challenge stuck forever.
+  if (active.hintsPostedCount === 0 && stageDue(config.challengeClue1Weekday, config.challengeClue1Hour)) {
+    return { kind: 'hint', index: 1 };
+  }
+  if (active.hintsPostedCount === 1 && stageDue(config.challengeClue2Weekday, config.challengeClue2Hour)) {
+    return { kind: 'hint', index: 2 };
+  }
+  if (active.hintsPostedCount === 2 && stageDue(config.challengeClue3Weekday, config.challengeClue3Hour)) {
+    return { kind: 'hint', index: 3 };
+  }
+  if (stageDue(config.challengeRevealWeekday, config.challengeRevealHour)) return { kind: 'reveal' };
+  return { kind: 'idle' };
+}
+
+// When `weekStart`'s cycle is scheduled to reveal — shown to players so they
+// know how long they have to guess (e.g. on the Facebook hint posts).
+export function revealInstantFor(config: GuildConfig, weekStart: string): Date {
+  return new Date(
+    stageInstant(
+      weekStart,
+      stageDayOffset(config.challengeFrequency, config.challengeRevealWeekday),
+      config.challengeRevealHour,
+      config.timezone,
+    ),
+  );
+}
+
+// Polled from the existing hourly ready.ts loop — see decideChallengeStep for
+// the scheduling rules; this applies them to the Discord challenge.
 export async function checkAndAdvanceChallengeSchedule(client: Client): Promise<void> {
   const guildIds = await getGuildIdsWithConfig();
   const now = Date.now();
@@ -642,116 +768,45 @@ export async function checkAndAdvanceChallengeSchedule(client: Client): Promise<
 
     const channelId = config.boardGameChallengeChannelId;
     const active = await getActiveChallenge(guildId);
-    const periodMs = periodLengthDays(config.challengeFrequency) * 24 * 60 * 60 * 1000;
+    const startedPeriods = new Set((await getChallengesForGuild(guildId)).map((c) => c.weekStart));
+    const step = decideChallengeStep(config, active, startedPeriods, now);
 
-    // Safety net: if a challenge is still unrevealed a full cycle after it
-    // started (e.g. the bot was down for an extended stretch), force the
-    // reveal now instead of leaving it stuck forever and blocking every
-    // future cycle's "no active challenge" creation check. `weekStart` must
-    // be interpreted as midnight in the guild's *own* timezone (via
-    // stageInstant, same as every other stage) — plain `new Date(weekStart)`
-    // reads it as UTC midnight instead, which for a zone behind UTC (e.g.
-    // America/New_York) pulls this threshold hours earlier than a true full
-    // cycle, and in daily mode (a 24h period) that error is large enough to
-    // fire before hint 2/3 ever got a chance to catch up.
-    if (active && now - stageInstant(active.weekStart, 0, 0, config.timezone) > periodMs) {
-      await postReveal(client, active).catch((err) =>
+    if (step.kind === 'force-reveal') {
+      await postReveal(client, active!).catch((err) =>
         console.error(`[BoardGameChallenge] Catch-up reveal failed for guild ${guildId}:`, err),
       );
       continue;
     }
 
     try {
-      if (!active) {
-        const periodStart = currentPeriodStart(config);
-        const hint1Instant = periodStart
-          ? stageInstant(
-              periodStart,
-              stageDayOffset(config.challengeFrequency, config.challengeClue1Weekday),
-              config.challengeClue1Hour,
-              config.timezone,
-            )
-          : undefined;
-        // Starting a brand-new cycle deliberately does NOT catch up like the
-        // stages below do — only fires within a short window of hint 1's
-        // actual moment (long enough to absorb the hourly check's own timing
-        // jitter, per the "Note on timing precision" in TESTING.md 4.9), not
-        // "any time after it, indefinitely." Once a cycle is already running,
-        // losing it to an outage is worse than posting late, so hint 2/3/
-        // reveal/hint-1-retry below still catch up no matter how overdue —
-        // but deciding whether to START one is different: if the moment's
-        // already passed (the bot was off, config/data just got reset, etc.),
-        // members reasonably expect it to wait for the next real occurrence,
-        // not suddenly post right now at an unexpected time.
-        if (
-          hint1Instant !== undefined &&
-          now >= hint1Instant &&
-          now - hint1Instant <= START_NEW_CHALLENGE_GRACE_MS
-        ) {
-          // Guards against restarting the cycle later in the same period
-          // when the reveal is scheduled on/after hint 1's moment (e.g. a
-          // same-day testing schedule, or 'daily' mode where they're always
-          // the same day): right after a reveal, `active` is briefly
-          // undefined again, and hint 1's moment has already passed for the
-          // rest of the period, so the plain "!active" check above would
-          // otherwise fire again on the next tick and start a second
-          // challenge. Checking for an existing challenge this period
-          // (revealed or not) prevents that.
-          const startedThisPeriod = (await getChallengesForGuild(guildId)).some((c) => c.weekStart === periodStart);
-          if (!startedThisPeriod) {
-            await startNewChallenge(client, guildId, channelId, periodStart!, config.challengeCleanupOldPosts);
-          }
-        }
-      } else if (
-        active.hintsPostedCount === 0 &&
-        now >= stageInstant(
-          active.weekStart,
-          stageDayOffset(config.challengeFrequency, config.challengeClue1Weekday),
-          config.challengeClue1Hour,
-          config.timezone,
-        )
-      ) {
+      if (step.kind === 'start') {
+        // Never pick the game the Facebook challenge is currently running.
+        // (When both start in the same tick, Discord picks first and the
+        // Facebook pick excludes Discord's — see facebookChallenge.ts.)
+        const facebookActive = config.facebookChallengeEnabled ? await getActiveFacebookChallenge(guildId) : undefined;
+        await startNewChallenge(
+          client,
+          guildId,
+          channelId,
+          step.periodStart,
+          config.challengeCleanupOldPosts,
+          new Set(facebookActive ? [facebookActive.bggId] : []),
+        );
+      } else if (step.kind === 'hint' && step.index === 1) {
         // Hint 1 was recorded as started but never actually posted — most
         // likely the channel it was created against was unavailable at that
-        // moment (e.g. deleted right after, or a stale config value). Retry
-        // rather than leaving the challenge stuck forever with a blank
-        // /challenge status and nothing posted. If the admin has since
-        // pointed the config at a different channel, re-point this
-        // still-unstarted challenge there too — nothing has posted yet, so
-        // there's no prior channel to stay consistent with.
-        const target = active.channelId === channelId
-          ? active
-          : (await updateChallengeChannel(guildId, active.id, channelId)) ?? active;
+        // moment (e.g. deleted right after, or a stale config value). If the
+        // admin has since pointed the config at a different channel,
+        // re-point this still-unstarted challenge there too — nothing has
+        // posted yet, so there's no prior channel to stay consistent with.
+        const target = active!.channelId === channelId
+          ? active!
+          : (await updateChallengeChannel(guildId, active!.id, channelId)) ?? active!;
         await postHint(client, target, 1);
-      } else if (
-        active.hintsPostedCount === 1 &&
-        now >= stageInstant(
-          active.weekStart,
-          stageDayOffset(config.challengeFrequency, config.challengeClue2Weekday),
-          config.challengeClue2Hour,
-          config.timezone,
-        )
-      ) {
-        await postHint(client, active, 2);
-      } else if (
-        active.hintsPostedCount === 2 &&
-        now >= stageInstant(
-          active.weekStart,
-          stageDayOffset(config.challengeFrequency, config.challengeClue3Weekday),
-          config.challengeClue3Hour,
-          config.timezone,
-        )
-      ) {
-        await postHint(client, active, 3);
-      } else if (
-        now >= stageInstant(
-          active.weekStart,
-          stageDayOffset(config.challengeFrequency, config.challengeRevealWeekday),
-          config.challengeRevealHour,
-          config.timezone,
-        )
-      ) {
-        await postReveal(client, active);
+      } else if (step.kind === 'hint') {
+        await postHint(client, active!, step.index);
+      } else if (step.kind === 'reveal') {
+        await postReveal(client, active!);
       }
     } catch (err) {
       console.error(`[BoardGameChallenge] Schedule check failed for guild ${guildId}:`, err);

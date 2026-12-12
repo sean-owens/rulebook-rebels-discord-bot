@@ -184,6 +184,50 @@ describe('/challenge command', () => {
       );
     });
 
+    describe('facebook option', () => {
+      function facebookInteraction(value: boolean) {
+        return makeInteraction('config', {
+          options: {
+            getChannel: () => null,
+            getBoolean: (name: string) => (name === 'facebook' ? value : null),
+            getString: () => null,
+            getInteger: () => null,
+          },
+        });
+      }
+
+      afterEach(() => {
+        delete process.env.FACEBOOK_PAGE_TOKEN_1593912883797361;
+      });
+
+      it('turns the Facebook challenge on and warns when Facebook is not set up', async () => {
+        const interaction = facebookInteraction(true);
+        await handleChallengeConfig(interaction);
+
+        expect((await getGuildConfig('guild-1')).facebookChallengeEnabled).toBe(true);
+        const content = interaction.editReply.mock.calls[0][0].content as string;
+        expect(content).toContain('Facebook challenge (separate game, same schedule): **Yes**');
+        expect(content).toContain("can't run yet");
+        expect(content).toContain('/admin facebook config');
+      });
+
+      it('shows no warning once the Page and its token are in place', async () => {
+        await updateGuildConfig('guild-1', { facebookPageId: '1593912883797361' });
+        process.env.FACEBOOK_PAGE_TOKEN_1593912883797361 = 'tok';
+        const interaction = facebookInteraction(true);
+        await handleChallengeConfig(interaction);
+
+        expect(interaction.editReply.mock.calls[0][0].content).not.toContain("can't run yet");
+      });
+
+      it('turns it back off', async () => {
+        await updateGuildConfig('guild-1', { facebookChallengeEnabled: true });
+        await handleChallengeConfig(facebookInteraction(false));
+
+        expect((await getGuildConfig('guild-1')).facebookChallengeEnabled).toBe(false);
+      });
+    });
+
     it('rejects a non-text channel', async () => {
       const interaction = makeInteraction('config', {
         options: {

@@ -2893,6 +2893,8 @@ Text channels have no forum tags and no thread is created for a listing — each
 - [ ] 👑 Run as non-admin — confirm "requires Manage Server permission"
 - [ ] Run with no options — confirm it shows the current channel ("*not set*" if none), enabled state, **Frequency: Weekly**, "Cleanup old posts on new cycle: **No**", and all 4 schedule lines (hint 1/2/3 + reveal, each as "Weekday Hour[am/pm]") — confirm nothing is auto-created just from viewing config
 - [ ] Run with `cleanup_old_posts:true` — confirm the reply shows "Cleanup old posts on new cycle: **Yes**" and no other setting changes
+- [ ] With no Facebook Page connected, run with `facebook:true` — confirm the reply shows "Facebook challenge (separate game, same schedule): **Yes**" plus a "⚠️ The Facebook challenge can't run yet" warning naming what's missing (`/admin facebook config`, or the `FACEBOOK_PAGE_TOKEN_<pageId>` env var)
+- [ ] With the Page and token set up (3.9u), run with `facebook:true` — confirm no warning appears; then run `facebook:false` and confirm it shows **No** (see 4.11 for the challenge itself)
 - [ ] Run with a non-text channel (e.g. a voice or forum channel) as `channel` — confirm "The challenge channel must be a **Text Channel**" and nothing is saved
 - [ ] Run with a valid text channel and `enabled:true` — confirm both save, and the reply reflects the new channel/state
 - [ ] Run with only `channel` set (no `enabled` option) — confirm the channel saves and the reply still shows "Enabled: No", since the feature needs both a channel and `enabled:true` before it posts
@@ -3453,6 +3455,30 @@ These test cases involve genuine back-and-forth between two distinct Discord ide
 - A second, distinct Discord account (see the global Prerequisites section above — reusing one of your three test accounts is fine).
 - For 5.1: a marketplace channel configured (`/admin marketplace config`, 3.9m), and one account with an active sell or trade listing posted (`/marketplace post sell`/`post trade`, 1.7a/1.7b).
 - For 5.2: a welcome channel configured, and ideally an announcement channel too (`/admin welcome config`, 3.9j).
+
+## 4.11 Facebook Board Game Challenge (Hints, Guesses, Reveal)
+
+**What it does:** With `/admin challenge config facebook:true` (3.9s) and a connected Facebook Page (3.9u), the bot runs a second "Guess the Board Game" challenge on the Page. It uses the **same schedule** as the Discord challenge but a **different game**. Hints 1–3 and the reveal are posted as image cards (flyer colours and logo from 3.9w, "Powered by BGG" logo), with the clues and a BGG credit in the caption. People guess by commenting. About once a minute the bot checks the hint posts' comments:
+- **Correct guess:** the bot **hides** the comment (it's then only visible to its author and their friends), then replies "✅ Correct! Your guess is hidden…". The reply is hidden along with the comment.
+- **Wrong guess:** the bot replies "❌ Not it — keep guessing!"
+- **Base title shared by several games** (e.g. "Ticket to Ride"): the bot asks for the full title.
+
+It's **anonymous**: Facebook doesn't give the bot commenters' names, so there's no leaderboard. Hint posts 2 and 3 and the reveal report how many correct guesses there have been. The reveal shows the answer, the game's box art, the count, and a link to the Discord version for points.
+
+**Prerequisites:** the Page token must include `pages_read_user_content` and `pages_manage_engagement` as well as `pages_manage_posts` (3.9u). Testing needs at least one commenter **without** a role on the Meta app, to see the real anonymous behaviour. To avoid waiting days, set a near-term schedule with `/admin challenge config` (e.g. `frequency:daily` with consecutive hours).
+
+- [ ] At hint 1's scheduled time, confirm a "Guess the Board Game — Hint 1 of 3" image post appears on the Page. Confirm the caption lists hint 1, explains how to guess, gives the reveal time, links the Discord invite (if set), and credits boardgamegeek.com.
+- [ ] With the Discord challenge also on, confirm the two tracks use **different** games this cycle (compare the two reveals afterwards)
+- [ ] Comment a wrong guess — within about a minute, confirm the Page replies "❌ Not it — keep guessing!" and the comment stays visible to everyone
+- [ ] Comment the correct answer from a second account — within about a minute, confirm:
+  - logged out or from an unrelated account, the comment and the bot's reply are **not visible**;
+  - the commenter still sees their comment **and** the "✅ Correct!" reply.
+- [ ] Comment just the shared base of a multi-game title (if the answer has one) — confirm the "🤔 That could be more than one game" reply
+- [ ] At hint 2 and hint 3, confirm new posts appear with every hint so far, and the caption reports the correct-guess count so far ("Nobody has solved it yet" if none)
+- [ ] Comment on an **older** hint post of the same cycle — confirm that guess is still answered
+- [ ] At the reveal time, confirm a reveal post shows "The answer was …", the box art, the correct-guess count and the "Play on our Discord" line, with the BGG link in the caption. Confirm later comments on the hint posts are no longer answered.
+- [ ] Remove the Page's token env var while the challenge is on — confirm nothing posts, the bot doesn't crash, and Railway logs show "[FacebookChallenge] Skipping guild … env var isn't set"
+- [ ] Turn the Facebook challenge on with the Discord challenge **off** — confirm the Facebook one still runs on the configured schedule
 
 ## 5.1 Buyer + Seller — Marketplace Negotiation *(Member-tier flow — neither side needs an elevated role)*
 
