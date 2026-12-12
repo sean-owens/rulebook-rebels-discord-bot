@@ -64,13 +64,28 @@ export function flyerFieldsChanged(
   );
 }
 
+// Longest presenter name the "<name> presents" line can show without being cut
+// off (see GROUP_NAME_MAX_CHARS in renderFlyer.ts) — enforced when it's set.
+export const MAX_PRESENTER_NAME_CHARS = 32;
+
+// The configured presenter name, falling back to the Discord server's name.
+export function presenterNameFor(config: Pick<GuildConfig, 'flyerPresenterName'>, guildName: string): string {
+  return config.flyerPresenterName?.trim() || guildName;
+}
+
 export function buildEventFlyerContent(
   gn: GameNight,
   config: Pick<
     GuildConfig,
-    'timezone' | 'discordInviteUrl' | 'facebookPageId' | 'flyerBackgroundColor' | 'flyerAccentColor' | 'flyerTextColor'
+    | 'timezone'
+    | 'discordInviteUrl'
+    | 'facebookPageId'
+    | 'flyerPresenterName'
+    | 'flyerBackgroundColor'
+    | 'flyerAccentColor'
+    | 'flyerTextColor'
   >,
-  groupName: string,
+  guildName: string,
   logo: FlyerLogo | null,
 ): FlyerContent {
   const start = new Date(gn.startTimeISO);
@@ -79,7 +94,7 @@ export function buildEventFlyerContent(
   const month = start.toLocaleDateString('en-US', { month: 'long', timeZone });
   const day = Number(start.toLocaleDateString('en-US', { day: 'numeric', timeZone }));
   return {
-    groupName,
+    groupName: presenterNameFor(config, guildName),
     title: stripDiscordMarkup(gn.title ?? 'Game Night') || 'Game Night',
     weekday,
     dateLabel: `${month} ${ordinalDay(day)}`,
@@ -138,12 +153,12 @@ export async function loadFlyerLogo(config: Pick<GuildConfig, 'flyerLogoFile'>):
 export async function generateEventFlyer(
   gn: GameNight,
   config: GuildConfig,
-  groupName: string,
+  guildName: string,
 ): Promise<Buffer | null> {
   if (!config.flyerEnabled) return null;
   try {
     const logo = await loadFlyerLogo(config);
-    return await renderFlyer(buildEventFlyerContent(gn, config, groupName, logo));
+    return await renderFlyer(buildEventFlyerContent(gn, config, guildName, logo));
   } catch (err) {
     console.warn(`Could not render flyer for game night ${gn.id}:`, err);
     return null;

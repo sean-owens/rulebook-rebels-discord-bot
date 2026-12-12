@@ -76,6 +76,45 @@ describe('/admin flyer', () => {
       expect(replyText(interaction)).toContain('**Event flyers updated:**');
     });
 
+    it('shows the server name as the presenter until one is set', async () => {
+      const interaction = makeInteraction();
+      await handleFlyerConfig(interaction);
+
+      expect(replyText(interaction)).toContain('Presenter line: "Rulebook Rebels presents" *(server name');
+    });
+
+    it('saves a presenter name, stripping Discord markup', async () => {
+      const interaction = makeInteraction({ presenter_name: '  **The Rebels** ' });
+      await handleFlyerConfig(interaction);
+
+      expect((await getGuildConfig(GUILD)).flyerPresenterName).toBe('The Rebels');
+      expect(replyText(interaction)).toContain('Presenter line: "The Rebels presents"');
+    });
+
+    it('"default" goes back to the server name', async () => {
+      await updateGuildConfig(GUILD, { flyerPresenterName: 'The Rebels' });
+      await handleFlyerConfig(makeInteraction({ presenter_name: 'Default' }));
+
+      expect((await getGuildConfig(GUILD)).flyerPresenterName).toBe('');
+    });
+
+    it('rejects a presenter name too long to fit, without saving anything', async () => {
+      const interaction = makeInteraction({ enabled: true, presenter_name: 'x'.repeat(33) });
+      await handleFlyerConfig(interaction);
+
+      expect(replyText(interaction)).toContain('1–32 characters');
+      const config = await getGuildConfig(GUILD);
+      expect(config.flyerPresenterName).toBeUndefined();
+      expect(config.flyerEnabled).toBeUndefined();
+    });
+
+    it('rejects a presenter name that is only Discord markup', async () => {
+      const interaction = makeInteraction({ presenter_name: '<@123456>' });
+      await handleFlyerConfig(interaction);
+
+      expect(replyText(interaction)).toContain('1–32 characters');
+    });
+
     it('"default" resets a colour', async () => {
       await updateGuildConfig(GUILD, { flyerAccentColor: '#123456' });
       await handleFlyerConfig(makeInteraction({ accent_color: 'default' }));

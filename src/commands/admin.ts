@@ -628,6 +628,12 @@ export const data = new SlashCommandBuilder()
           )
           .addStringOption((opt) =>
             opt
+              .setName('presenter_name')
+              .setDescription('Name in the "<name> presents" line (max 32), or "default" for the server name')
+              .setRequired(false),
+          )
+          .addStringOption((opt) =>
+            opt
               .setName('background_color')
               .setDescription('Background colour as hex, e.g. #5b9aa6, or "default"')
               .setRequired(false),

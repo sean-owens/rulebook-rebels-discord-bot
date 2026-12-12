@@ -206,6 +206,18 @@ describe('buildEventFlyerContent', () => {
     expect(content.description).toBe('Hosted by');
   });
 
+  it('uses the configured presenter name instead of the server name', () => {
+    const content = buildEventFlyerContent(makeGameNight(), { timezone: 'UTC', flyerPresenterName: 'Rulebook Rebels' }, 'bot-test-server', null);
+    expect(content.groupName).toBe('Rulebook Rebels');
+  });
+
+  it('falls back to the server name when no presenter name is set (or it is blank)', () => {
+    expect(buildEventFlyerContent(makeGameNight(), { timezone: 'UTC' }, 'bot-test-server', null).groupName).toBe('bot-test-server');
+    expect(buildEventFlyerContent(makeGameNight(), { timezone: 'UTC', flyerPresenterName: '  ' }, 'bot-test-server', null).groupName).toBe(
+      'bot-test-server',
+    );
+  });
+
   it('falls back to "Game Night" for events without a title', () => {
     expect(buildEventFlyerContent(makeGameNight({ title: undefined }), { timezone: 'UTC' }, 'R', null).title).toBe('Game Night');
   });
