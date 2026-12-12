@@ -18,7 +18,7 @@ import {
   decideChallengeStep,
   findDisambiguationCandidates,
   generateClues,
-  revealInstantFor,
+  challengeStageInstant,
   selectChallengeGame,
 } from '../utils/boardGameChallenge';
 import { getChallengesForGuild as getDiscordChallenges } from '../utils/boardGameChallengeStorage';
@@ -34,7 +34,7 @@ import {
 } from '../utils/facebookChallengeStorage';
 import { createPagePhotoPost, getPostComments, hideComment, replyToComment, PageComment } from './facebookClient';
 import { facebookTokenEnvVar, getFacebookPageToken } from './facebookPublisher';
-import { detectLogoMimeType, flyerThemeFor, loadFlyerLogo } from '../flyer/eventFlyer';
+import { detectLogoMimeType, loadFlyerLogo } from '../flyer/eventFlyer';
 import { ChallengeImage, correctGuessesLabel, renderHintCard, renderRevealCard } from '../flyer/challengeCard';
 
 export const FACEBOOK_CHALLENGE_POLL_MS = 60_000;
@@ -66,7 +66,7 @@ export function facebookChallengeBlocker(
 }
 
 // "Saturday at 6 PM" in the guild's timezone — stages only ever fire on the hour.
-export function formatRevealLabel(instant: Date, timeZone: string): string {
+export function formatScheduleLabel(instant: Date, timeZone: string): string {
   const weekday = instant.toLocaleDateString('en-US', { weekday: 'long', timeZone });
   const hour = instant.toLocaleTimeString('en-US', { hour: 'numeric', hour12: true, timeZone });
   return `${weekday} at ${hour}`;
@@ -157,13 +157,17 @@ export async function postFacebookHint(
   hintIndex: 1 | 2 | 3,
   config: GuildConfig,
 ): Promise<void> {
-  const revealLabel = formatRevealLabel(revealInstantFor(config, challenge.weekStart), config.timezone);
+  const label = (stage: 2 | 3 | 'reveal') =>
+    formatScheduleLabel(challengeStageInstant(config, challenge.weekStart, stage), config.timezone);
+  const revealLabel = label('reveal');
+  const upcoming = ([2, 3] as const).filter((i) => i > hintIndex).map((index) => ({ index, unlockLabel: label(index) }));
   const image = await renderHintCard({
     hintIndex,
     clues: challenge.clues.slice(0, hintIndex),
+    upcoming,
     revealLabel,
     logo: await loadFlyerLogo(config),
-    theme: flyerThemeFor(config),
+    discordUrl: config.discordInviteUrl || undefined,
   });
   const caption = buildHintCaption(challenge, hintIndex, revealLabel, config.discordInviteUrl);
   const { postId } = await createPagePhotoPost(challenge.pageId, tokenFor(challenge), caption, image, 'challenge-hint.png');
@@ -188,7 +192,7 @@ export async function postFacebookReveal(
       boxArt: await fetchBoxArt(latest.boxArtUrls),
       correctCount: latest.correctCommentIds.length,
       logo: await loadFlyerLogo(config),
-      theme: flyerThemeFor(config),
+      discordUrl: config.discordInviteUrl || undefined,
     });
     const caption = buildRevealCaption(latest, config.discordInviteUrl);
     const { postId } = await createPagePhotoPost(latest.pageId, tokenFor(latest), caption, image, 'challenge-reveal.png');

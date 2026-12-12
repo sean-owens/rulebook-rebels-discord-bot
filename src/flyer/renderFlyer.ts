@@ -3,9 +3,8 @@
 // function of its input (no Discord/Facebook/storage access) so it can be
 // previewed, tested, and regenerated on demand — flyers are never stored, just
 // re-rendered from the event's current details.
-import QRCode from 'qrcode';
-import { BrandIcon, DISCORD_ICON, FACEBOOK_ICON } from './brandIcons';
-import { Child, El, dataUrl, div, fontSizeFor, img, renderToPng, text, truncateText } from './satoriKit';
+import { DISCORD_ICON, FACEBOOK_ICON } from './brandIcons';
+import { Child, El, brandQrCard, dataUrl, div, fontSizeFor, img, renderToPng, text, truncateText } from './satoriKit';
 
 export { fontSizeFor, truncateText };
 
@@ -50,20 +49,6 @@ export const LOCATION_MAX_CHARS = 90;
 export const DESCRIPTION_MAX_CHARS = 200;
 const GROUP_NAME_MAX_CHARS = 32;
 
-async function qrCard(url: string, icon: BrandIcon): Promise<El> {
-  const qr = await QRCode.toBuffer(url, { margin: 1, width: 400, errorCorrectionLevel: 'M' });
-  const iconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#ffffff" d="${icon.path}"/></svg>`;
-  return div(
-    { flexDirection: 'column', alignItems: 'center', backgroundColor: icon.color, borderRadius: 24, padding: '14px 14px 16px' },
-    div(
-      { alignItems: 'center', marginBottom: 12 },
-      img(dataUrl('image/svg+xml', Buffer.from(iconSvg)), { width: 44, height: 44, marginRight: 12 }),
-      text({ fontSize: 36, fontWeight: 900, color: '#ffffff' }, icon.label),
-    ),
-    div({ backgroundColor: '#ffffff', borderRadius: 14, padding: 10 }, img(dataUrl('image/png', qr), { width: 200, height: 200 })),
-  );
-}
-
 export async function buildFlyerTree(content: FlyerContent): Promise<El> {
   const { theme } = content;
   const title = truncateText(content.title, TITLE_MAX_CHARS);
@@ -72,8 +57,8 @@ export async function buildFlyerTree(content: FlyerContent): Promise<El> {
   const description = truncateText(content.description, DESCRIPTION_MAX_CHARS);
 
   const qrCards: El[] = [];
-  if (content.discordUrl) qrCards.push(await qrCard(content.discordUrl, DISCORD_ICON));
-  if (content.facebookUrl) qrCards.push(await qrCard(content.facebookUrl, FACEBOOK_ICON));
+  if (content.discordUrl) qrCards.push(await brandQrCard(content.discordUrl, DISCORD_ICON));
+  if (content.facebookUrl) qrCards.push(await brandQrCard(content.facebookUrl, FACEBOOK_ICON));
 
   const children: El[] = [];
   if (content.logo) {

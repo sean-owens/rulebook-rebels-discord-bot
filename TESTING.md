@@ -3458,7 +3458,13 @@ These test cases involve genuine back-and-forth between two distinct Discord ide
 
 ## 4.11 Facebook Board Game Challenge (Hints, Guesses, Reveal)
 
-**What it does:** With `/admin challenge config facebook:true` (3.9s) and a connected Facebook Page (3.9u), the bot runs a second "Guess the Board Game" challenge on the Page. It uses the **same schedule** as the Discord challenge but a **different game**. Hints 1–3 and the reveal are posted as image cards (flyer colours and logo from 3.9w, "Powered by BGG" logo), with the clues and a BGG credit in the caption. People guess by commenting. About once a minute the bot checks the hint posts' comments:
+**What it does:** With `/admin challenge config facebook:true` (3.9s) and a connected Facebook Page (3.9u), the bot runs a second "Guess the Board Game" challenge on the Page. It uses the **same schedule** as the Discord challenge but a **different game**. Hints 1–3 and the reveal are posted as image cards with the clues and a BGG credit in the caption. The cards have their own dark navy and gold "game show" look, deliberately unlike the event flyer, and include:
+- the flyer logo (3.9w);
+- a "?" tile;
+- "HINT N OF 3" progress pips;
+- upcoming hints shown as locked panels with their unlock time;
+- a Discord QR code, if an invite is set (3.9u);
+- a "Powered by BGG" badge. People guess by commenting. About once a minute the bot checks the hint posts' comments:
 - **Correct guess:** the bot **hides** the comment (it's then only visible to its author and their friends), then replies "✅ Correct! Your guess is hidden…". The reply is hidden along with the comment.
 - **Wrong guess:** the bot replies "❌ Not it — keep guessing!"
 - **Base title shared by several games** (e.g. "Ticket to Ride"): the bot asks for the full title.
@@ -3468,6 +3474,10 @@ It's **anonymous**: Facebook doesn't give the bot commenters' names, so there's 
 **Prerequisites:** the Page token must include `pages_read_user_content` and `pages_manage_engagement` as well as `pages_manage_posts` (3.9u). Testing needs at least one commenter **without** a role on the Meta app, to see the real anonymous behaviour. To avoid waiting days, set a near-term schedule with `/admin challenge config` (e.g. `frequency:daily` with consecutive hours).
 
 - [ ] At hint 1's scheduled time, confirm a "Guess the Board Game — Hint 1 of 3" image post appears on the Page. Confirm the caption lists hint 1, explains how to guess, gives the reveal time, links the Discord invite (if set), and credits boardgamegeek.com.
+- [ ] On that hint 1 card, confirm:
+  - it looks clearly different from an event flyer (navy and gold, "?" tile);
+  - Hints 2 and 3 appear as locked panels showing their scheduled unlock day and time;
+  - the Discord QR code scans to the invite.
 - [ ] With the Discord challenge also on, confirm the two tracks use **different** games this cycle (compare the two reveals afterwards)
 - [ ] Comment a wrong guess — within about a minute, confirm the Page replies "❌ Not it — keep guessing!" and the comment stays visible to everyone
 - [ ] Comment the correct answer from a second account — within about a minute, confirm:
