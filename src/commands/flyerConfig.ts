@@ -8,10 +8,12 @@ import {
   isValidHexColor,
   loadFlyerLogo,
   MAX_LOGO_BYTES,
+  MAX_PRESENTER_NAME_CHARS,
   removeFlyerLogo,
   saveFlyerLogo,
 } from '../flyer/eventFlyer';
 import { renderFlyer } from '../flyer/renderFlyer';
+import { stripDiscordMarkup } from '../social/facebookPublisher';
 
 // Typed into a colour option to go back to the built-in colour.
 const RESET_KEYWORD = 'default';
@@ -23,12 +25,16 @@ const COLOR_OPTIONS = [
   ['text_color', 'flyerTextColor', 'text', 'Body text'],
 ] as const;
 
-export function formatFlyerConfig(c: GuildConfig): string {
+export function formatFlyerConfig(c: GuildConfig, guildName: string): string {
   const theme = flyerThemeFor(c);
+  const presenter = c.flyerPresenterName?.trim()
+    ? `"${c.flyerPresenterName} presents"`
+    : `"${guildName} presents" *(server name — change with \`presenter_name\`)*`;
   return [
     '**Event flyers:**',
     `> Generate flyers for new events: ${c.flyerEnabled ? 'Yes' : 'No'}`,
     `> Logo: ${c.flyerLogoFile ? 'uploaded' : '*none — flyers show no logo*'}`,
+    `> Presenter line: ${presenter}`,
     ...COLOR_OPTIONS.map(
       ([, configKey, themeKey, label]) => `> ${label} colour: ${theme[themeKey]}${c[configKey] ? '' : ' *(default)*'}`,
     ),
@@ -43,15 +49,31 @@ async function downloadAttachment(attachment: Attachment): Promise<Buffer> {
   return Buffer.from(await res.arrayBuffer());
 }
 
-// /admin flyer config [enabled] [logo] [remove_logo] [*_color] — shows the
-// server's flyer settings, or changes them.
+// /admin flyer config [enabled] [logo] [remove_logo] [presenter_name] [*_color] —
+// shows the server's flyer settings, or changes them.
 export async function handleFlyerConfig(interaction: ChatInputCommandInteraction): Promise<void> {
   const guildId = interaction.guildId!;
+  const guildName = interaction.guild?.name ?? '';
   const enabled = interaction.options.getBoolean('enabled');
   const logo = interaction.options.getAttachment('logo');
   const removeLogo = interaction.options.getBoolean('remove_logo') ?? false;
+  const rawPresenter = interaction.options.getString('presenter_name');
 
   const patch: Partial<GuildConfig> = {};
+  if (rawPresenter !== null) {
+    const presenter = stripDiscordMarkup(rawPresenter);
+    if (presenter.toLowerCase() === RESET_KEYWORD) {
+      patch.flyerPresenterName = '';
+    } else if (!presenter || presenter.length > MAX_PRESENTER_NAME_CHARS) {
+      await interaction.reply({
+        content: `The presenter name must be 1–${MAX_PRESENTER_NAME_CHARS} characters so it fits on the flyer, or \`${RESET_KEYWORD}\` to use the server name.`,
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    } else {
+      patch.flyerPresenterName = presenter;
+    }
+  }
   for (const [option, key] of COLOR_OPTIONS) {
     const raw = interaction.options.getString(option)?.trim();
     if (raw === undefined) continue;
@@ -105,11 +127,13 @@ export async function handleFlyerConfig(interaction: ChatInputCommandInteraction
   }
 
   if (Object.keys(patch).length === 0) {
-    await interaction.editReply(formatFlyerConfig(current));
+    await interaction.editReply(formatFlyerConfig(current, guildName));
     return;
   }
   const updated = await updateGuildConfig(guildId, patch);
-  await interaction.editReply(formatFlyerConfig(updated).replace('**Event flyers:**', '**Event flyers updated:**'));
+  await interaction.editReply(
+    formatFlyerConfig(updated, guildName).replace('**Event flyers:**', '**Event flyers updated:**'),
+  );
 }
 
 // A stand-in event for previews when the server has nothing upcoming.

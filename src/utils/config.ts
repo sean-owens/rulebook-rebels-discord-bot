@@ -175,6 +175,9 @@ export interface GuildConfig {
   // Storage key of the guild's uploaded flyer logo (see src/flyer/eventFlyer.ts).
   // Unset = the flyer has no logo, so no server ever shows another's branding.
   flyerLogoFile?: string;
+  // Name in the flyer's "<name> presents" line. Unset = the Discord server's
+  // name, which isn't always how a group presents itself publicly.
+  flyerPresenterName?: string;
   // Flyer colours as #rrggbb; unset ones fall back to DEFAULT_FLYER_THEME.
   flyerBackgroundColor?: string;
   flyerAccentColor?: string;

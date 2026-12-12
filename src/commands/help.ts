@@ -179,7 +179,7 @@ function buildAdminHelpEmbed(): EmbedBuilder {
           '`/admin marketplace purge` — Delete old/closed marketplace listings',
           '`/admin facebook config` — Connect a Facebook Page that events are mirrored to, set whether new events post there by default, and the Discord invite link shown on posts',
           '`/admin facebook test` — Check the bot can reach the configured Facebook Page (posts nothing)',
-          '`/admin flyer config` — Turn auto-generated event flyers on/off and set their logo and colours',
+          '`/admin flyer config` — Turn auto-generated event flyers on/off and set their logo, presenter name, and colours',
           '`/admin flyer preview` — Preview the flyer for your next event (posts nothing)',
         ].join('\n'),
       },

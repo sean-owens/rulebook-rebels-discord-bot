@@ -2924,7 +2924,7 @@ Text channels have no forum tags and no thread is created for a listing — each
 
 ### 3.9w `/admin flyer config`
 
-**What it does:** Turns auto-generated event flyers on or off, and sets the flyer's logo and colours. With flyers on, every new event gets a flyer image built from its details — attached to the Discord RSVP post, and used as the photo when the event is posted to Facebook (3.9u). Flyers aren't stored; they're re-rendered whenever the event's printed details change. Each server's logo and colours are its own; a server with no logo gets a flyer without one.
+**What it does:** Turns auto-generated event flyers on or off, and sets the flyer's logo, presenter name (the "<name> presents" line, which defaults to the server name), and colours. With flyers on, every new event gets a flyer image built from its details — attached to the Discord RSVP post, and used as the photo when the event is posted to Facebook (3.9u). Flyers aren't stored; they're re-rendered whenever the event's printed details change. Each server's logo and colours are its own; a server with no logo gets a flyer without one.
 
 - [ ] Run with no options on a fresh server — confirm "Generate flyers for new events: No", logo "*none — flyers show no logo*", each colour shown with "*(default)*", and the QR code status line
 - [ ] Run `enabled:true` — confirm it saves and shows "Event flyers updated"
@@ -2933,6 +2933,10 @@ Text channels have no forum tags and no thread is created for a listing — each
 - [ ] Run `logo:<an image over 4 MB>` — confirm "over 4 MB" and nothing changes
 - [ ] Run `logo:<image> remove_logo:true` together — confirm "not both" and nothing changes
 - [ ] Run `remove_logo:true` — confirm "Logo: *none*" and the preview no longer shows a logo
+- [ ] Run with no options — confirm "Presenter line" shows "<server name> presents" marked as the server name
+- [ ] Run `presenter_name:Rulebook Rebels` — confirm "Presenter line: "Rulebook Rebels presents"" and `/admin flyer preview` shows it instead of the server name
+- [ ] Run `presenter_name:` with 33+ characters — confirm the "1–32 characters" error and nothing is saved
+- [ ] Run `presenter_name:default` — confirm the flyer goes back to the server name
 - [ ] Run `background_color:#2b2d42 accent_color:#ffd166 text_color:#ffffff` — confirm the preview uses those colours
 - [ ] Run `background_color:teal` — confirm the "isn't a colour" error and nothing is saved (including any other options in the same command)
 - [ ] Run `background_color:default` — confirm the background goes back to the default and shows "*(default)*"
