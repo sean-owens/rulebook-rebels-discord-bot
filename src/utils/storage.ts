@@ -56,6 +56,9 @@ export interface GameNight {
   // photo's image can't be swapped, so edits to details printed on the flyer
   // replace the post instead of editing it (see applyFacebookEdit in gamenight.ts).
   facebookPostHasFlyer?: boolean;
+  // The flyer photo behind a flyer post — reused as the cover image when the
+  // host creates a matching Facebook Event (see src/social/facebookEventLink.ts).
+  facebookPhotoId?: string;
 }
 
 export async function loadGameNights(): Promise<GameNight[]> {

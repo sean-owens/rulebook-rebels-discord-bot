@@ -99,23 +99,24 @@ export async function createPagePost(pageId: string, token: string, message: str
 }
 
 // Publishes a photo post (e.g. an event flyer) with `caption` as its text.
-// Returns the feed post's ID — not the photo object's — because that's the ID
-// updatePagePost/deletePagePost work with: editing a photo post's text via the
-// post ID was confirmed against the live API, while editing the photo object's
-// caption is refused (#3, "Application does not have the capability").
+// Returns both IDs: `postId` (the feed post) is what updatePagePost/
+// deletePagePost work with — editing a photo post's text via the post ID was
+// confirmed against the live API, while editing the photo object's caption is
+// refused (#3, "Application does not have the capability"). `photoId` is the
+// photo itself, which can be reused, e.g. as a Facebook Event's cover image.
 export async function createPagePhotoPost(
   pageId: string,
   token: string,
   caption: string,
   image: Buffer,
   filename = 'flyer.png',
-): Promise<string> {
+): Promise<{ postId: string; photoId: string }> {
   const form = new FormData();
   form.set('caption', caption);
   form.set('source', new Blob([new Uint8Array(image)], { type: 'image/png' }), filename);
   const json = await graphRequest<{ id: string; post_id?: string }>('POST', `${pageId}/photos`, token, form);
   if (!json.post_id) throw new FacebookApiError('Facebook accepted the photo but did not return a post ID', null);
-  return json.post_id;
+  return { postId: json.post_id, photoId: json.id };
 }
 
 export async function updatePagePost(postId: string, token: string, message: string): Promise<void> {

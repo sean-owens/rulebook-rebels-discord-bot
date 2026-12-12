@@ -40,7 +40,7 @@ vi.mock('../src/utils/pins', () => ({
 vi.mock('../src/social/facebookClient', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/social/facebookClient')>()),
   createPagePost: vi.fn(async () => '1234567890_555'),
-  createPagePhotoPost: vi.fn(async () => '1234567890_777'),
+  createPagePhotoPost: vi.fn(async () => ({ postId: '1234567890_777', photoId: '888' })),
   updatePagePost: vi.fn(async () => {}),
   deletePagePost: vi.fn(async () => {}),
 }));
@@ -642,7 +642,25 @@ describe('handleCreate', () => {
       const [gn] = await loadGameNights();
       expect(gn.facebookPostId).toBe('1234567890_777');
       expect(gn.facebookPostHasFlyer).toBe(true);
+      expect(gn.facebookPhotoId).toBe('888');
       expect(interaction.editReply).toHaveBeenCalledWith(expect.stringContaining('Also posted to Facebook with the flyer'));
+    });
+
+    it('includes a pre-filled "Create a matching Facebook Event" link using the flyer as the cover', async () => {
+      const { handleCreate } = await import('../src/commands/gamenight');
+      const { updateGuildConfig } = await import('../src/utils/config');
+      await updateGuildConfig('guild-1', { flyerEnabled: true, facebookPageId: FB_PAGE_ID });
+      const interaction = makeCreateInteraction('Board Game Bash', makeGuild(), { facebook: true });
+
+      await handleCreate(interaction);
+
+      const reply = interaction.editReply.mock.calls[0][0] as string;
+      expect(reply.length).toBeLessThanOrEqual(2000);
+      const link = reply.match(/\[Create a matching Facebook Event\]\((\S+?)\)/)?.[1];
+      expect(link).toBeDefined();
+      const p = new URL(link!).searchParams;
+      expect(p.get('default_theme_photo_id')).toBe('888');
+      expect(p.get('post_id')).toBe('777');
     });
   });
 });
@@ -1336,6 +1354,8 @@ describe('handleEdit', () => {
       expect(fb.updatePagePost).toHaveBeenCalledWith('1234567890_old', 'test-token', expect.stringContaining('https://maps.example'));
       expect(fb.createPagePhotoPost).not.toHaveBeenCalled();
       expect(fb.deletePagePost).not.toHaveBeenCalled();
+      // The bot can't edit Facebook Events, so the host is reminded to.
+      expect(interaction.editReply).toHaveBeenCalledWith(expect.stringContaining('update its details on Facebook too'));
     });
 
     it('edits a text-only Facebook post in place even when flyers are now on', async () => {
@@ -1375,6 +1395,110 @@ describe('handleEdit', () => {
       expect(fb.createPagePhotoPost).toHaveBeenCalledTimes(1);
       expect((await findGameNight('gn-edit-1'))?.facebookPostHasFlyer).toBe(true);
     });
+  });
+});
+
+// ── handleFacebookEventLink (/host event facebook-event) ────────────────────
+
+describe('handleFacebookEventLink', () => {
+  let tmpDir: string;
+  let cwdSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rr-gamenight-fb-event-test-'));
+    cwdSpy = vi.spyOn(process, 'cwd').mockReturnValue(tmpDir);
+  });
+
+  afterEach(() => {
+    cwdSpy.mockRestore();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  async function seed(overrides: Record<string, unknown> = {}) {
+    const { upsertGameNight } = await import('../src/utils/storage');
+    await upsertGameNight({
+      id: 'gn-fbe',
+      title: 'Board Game Bash',
+      date: 'Sunday, December 13, 2026',
+      time: '12:00 PM – 5:00 PM',
+      location: 'Clubhouse',
+      link: '',
+      description: '',
+      messageId: '',
+      channelId: '',
+      guildId: 'guild-1',
+      discordEventId: null,
+      eventChannelId: null,
+      startTimeISO: new Date(Date.now() + 86_400_000).toISOString(),
+      endTimeISO: null,
+      rsvps: { yes: [], maybe: [], no: [] },
+      createdBy: 'host-1',
+      cancelled: false,
+      archived: false,
+      createdAt: new Date().toISOString(),
+      ...overrides,
+    } as any);
+  }
+
+  function makeInteraction(isHost = true) {
+    return {
+      options: { getString: () => 'gn-fbe' },
+      memberPermissions: { has: () => isHost },
+      reply: vi.fn(async () => {}),
+    } as any;
+  }
+
+  const replyText = (interaction: any) => interaction.reply.mock.calls[0][0].content as string;
+
+  it('gives a posted event its pre-filled Facebook Event link', async () => {
+    const { handleFacebookEventLink } = await import('../src/commands/gamenight');
+    await seed({ facebookPostId: `${FB_PAGE_ID}_777`, facebookPageId: FB_PAGE_ID, facebookPhotoId: '888' });
+    const interaction = makeInteraction();
+
+    await handleFacebookEventLink(interaction);
+
+    expect(replyText(interaction)).toContain('[Create a matching Facebook Event](https://www.facebook.com/events/create/?');
+    expect(replyText(interaction)).toContain('default_theme_photo_id=888');
+  });
+
+  it('explains how to post first when the event is not on Facebook', async () => {
+    const { handleFacebookEventLink } = await import('../src/commands/gamenight');
+    await seed();
+    const interaction = makeInteraction();
+
+    await handleFacebookEventLink(interaction);
+
+    expect(replyText(interaction)).toContain("isn't on Facebook yet");
+    expect(replyText(interaction)).toContain('/host event edit id:gn-fbe facebook:true');
+  });
+
+  it('refuses cancelled events', async () => {
+    const { handleFacebookEventLink } = await import('../src/commands/gamenight');
+    await seed({ cancelled: true, facebookPostId: `${FB_PAGE_ID}_777`, facebookPageId: FB_PAGE_ID });
+    const interaction = makeInteraction();
+
+    await handleFacebookEventLink(interaction);
+
+    expect(replyText(interaction)).toContain('already cancelled');
+  });
+
+  it('reports an unknown event ID', async () => {
+    const { handleFacebookEventLink } = await import('../src/commands/gamenight');
+    const interaction = makeInteraction();
+
+    await handleFacebookEventLink(interaction);
+
+    expect(replyText(interaction)).toContain('No event found');
+  });
+
+  it('is host-only', async () => {
+    const { handleFacebookEventLink } = await import('../src/commands/gamenight');
+    await seed({ facebookPostId: `${FB_PAGE_ID}_777`, facebookPageId: FB_PAGE_ID });
+    const interaction = makeInteraction(false);
+
+    await handleFacebookEventLink(interaction);
+
+    expect(replyText(interaction)).toContain('Only hosts');
   });
 });
 

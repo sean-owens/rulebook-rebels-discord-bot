@@ -4,7 +4,7 @@ import type { GameNight } from '../src/utils/storage';
 vi.mock('../src/social/facebookClient', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/social/facebookClient')>()),
   createPagePost: vi.fn(async () => '999_1'),
-  createPagePhotoPost: vi.fn(async () => '999_photo'),
+  createPagePhotoPost: vi.fn(async () => ({ postId: '999_photo', photoId: 'photo-9' })),
   updatePagePost: vi.fn(async () => {}),
   deletePagePost: vi.fn(async () => {}),
 }));
@@ -181,7 +181,7 @@ describe('publishGameNightToFacebook', () => {
 
     const result = await publishGameNightToFacebook(makeGameNight(), { facebookPageId: PAGE_ID }, flyer, ENV);
 
-    expect(result).toEqual({ status: 'posted', postId: '999_photo', pageId: PAGE_ID, hasFlyer: true });
+    expect(result).toEqual({ status: 'posted', postId: '999_photo', pageId: PAGE_ID, hasFlyer: true, photoId: 'photo-9' });
     expect(client.createPagePhotoPost).toHaveBeenCalledWith(
       PAGE_ID,
       'page-token',
@@ -235,7 +235,14 @@ describe('replaceGameNightOnFacebook', () => {
   it('posts the new flyer first, then deletes the old post', async () => {
     const result = await replaceGameNightOnFacebook(posted(), {}, flyer, ENV);
 
-    expect(result).toEqual({ status: 'replaced', postId: '999_photo', pageId: PAGE_ID, hasFlyer: true, oldPostRemoved: true });
+    expect(result).toEqual({
+      status: 'replaced',
+      postId: '999_photo',
+      pageId: PAGE_ID,
+      hasFlyer: true,
+      photoId: 'photo-9',
+      oldPostRemoved: true,
+    });
     expect(client.createPagePhotoPost).toHaveBeenCalledWith(PAGE_ID, 'page-token', expect.any(String), flyer);
     expect(client.deletePagePost).toHaveBeenCalledWith('999_old', 'page-token');
     expect(vi.mocked(client.createPagePhotoPost).mock.invocationCallOrder[0]).toBeLessThan(

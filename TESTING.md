@@ -1617,7 +1617,8 @@ No permission differences from a regular member (see 1.7o for the full checklist
 - [ ] Attempt to create an event with a date/time already in the past — confirm the bot handles it gracefully (rejects with a clear error, or accepts per design) rather than silently creating a broken past event
 
 #### Facebook mirroring (requires a connected Page — see 3.9u)
-- [ ] With `post_by_default` off, create an event with `facebook:true` and all fields filled in — confirm the reply ends with "Also posted to Facebook", and the Page has a new post showing the 🎲 title, 📅 date, 🕖 time, 📍 location, description, 🔗 link, and "💬 RSVP and see the game lineup on our Discord: <invite>" (if an invite is configured) — and **no** member names
+- [ ] With `post_by_default` off, create an event with `facebook:true` and all fields filled in — confirm the reply says "Also posted to Facebook", and the Page has a new post showing the 🎲 title, 📅 date, 🕖 time, 📍 location, description, 🔗 link, and "💬 RSVP and see the game lineup on our Discord: <invite>" (if an invite is configured) — and **no** member names
+- [ ] In that same reply, confirm a "📅 Create a matching Facebook Event" link appears, and that it opens the pre-filled form described in 2.8k
 - [ ] Create an event without `facebook` while `post_by_default` is off — confirm nothing is posted to Facebook and the reply has no Facebook line
 - [ ] Set `post_by_default:true` (3.9u) and create an event without `facebook` — confirm it posts to Facebook; then create one with `facebook:false` — confirm it does not
 - [ ] Create a Facebook-posted event whose description mentions a member (`@someone`) and uses `**bold**` — confirm the Facebook post shows the text without the mention or the asterisks
@@ -1649,7 +1650,7 @@ No permission differences from a regular member (see 1.7o for the full checklist
 - [ ] Attempt to parse an invalid date/time — confirm a clear parse error, matching `/host event create`'s error style
 
 #### Facebook mirroring (requires a connected Page — see 3.9u)
-- [ ] On an event that was posted to Facebook, run `/host event edit id:<event-id> location:New Venue` — confirm the reply ends with "Facebook post updated" and the existing Facebook post's 📍 line changes in place (no second post)
+- [ ] On an event that was posted to Facebook, run `/host event edit id:<event-id> location:New Venue` — confirm the reply says "Facebook post updated", followed by the reminder to update any Facebook Event by hand, and that the existing Facebook post's 📍 line changes in place (no second post)
 - [ ] On an event that was **not** posted to Facebook, run `/host event edit id:<event-id> location:New Venue` — confirm nothing happens on Facebook and the reply has no Facebook line
 - [ ] On an event that was not posted to Facebook, run `/host event edit id:<event-id> facebook:true` with no other options — confirm it's accepted (no "Provide at least one field" error), the reply ends with "Posted to Facebook", and the post appears on the Page
 - [ ] Run `/host event edit id:<event-id> facebook:true` again on that same event — confirm the existing post is refreshed, not duplicated
@@ -1767,6 +1768,24 @@ No permission differences from a regular member (see 1.7o for the full checklist
 - [ ] Run outside an event channel (e.g. a general channel or a private room) — confirm "Run this inside an active event channel" and nothing is posted
 - [ ] Run in an archived or cancelled event's channel — confirm the same "active event channel" message
 - [ ] 👑 Attempt as a regular member (no Manage Events) — confirm the command isn't available / is refused ("Only hosts and admins can repost event lists")
+
+### 2.8k `/host event facebook-event`
+
+**What it does:** Shows a link to Facebook's "Create event" form, pre-filled from a game night that's already been posted to Facebook. Facebook doesn't let bots create Events, so the host opens the link, adds the location, and taps Create. The same link is shown automatically in the reply whenever an event is posted to Facebook; this command shows it again later. Facebook doesn't document the link's parameters, so they could stop working; if they do, the form just opens emptier.
+
+**Prerequisites:** an event posted to Facebook (2.8a with `facebook:true`). Be acting as the RuleBook Rebels Page on Facebook when opening the link, so the Page is the event host.
+
+- [ ] Run `/host event facebook-event id:<id>` for a Facebook-posted event with a flyer. Click the link and confirm the Create event form shows:
+  - the event name;
+  - the correct start date/time (not 12:00 AM);
+  - the details box with the date/time, "Location: …", the description, and the Discord invite, with no "�" marks;
+  - the flyer as the cover photo;
+  - "Your original post will be tagged with this event".
+  Facebook can't pre-fill the location or the end time. Confirm "In person or virtual" and the location are empty, and the end time is Facebook's default of start + 3 hours. Confirm the bot's reply tells the host to choose "In person", add the location, and set the exact end time, e.g. "set it to 5:00 PM". Do those, tap Create, and confirm the Facebook Event appears on the Page, tagged to the bot's post.
+- [ ] Do the same for an event posted **without** a flyer — confirm the reply says "time and details" (no mention of a flyer) and the form has no cover photo
+- [ ] Run it for an event that isn't on Facebook — confirm "isn't on Facebook yet" with the `/host event edit id:<id> facebook:true` hint
+- [ ] Run it for a cancelled event — confirm "already cancelled"
+- [ ] Run it with an invalid ID — confirm "No event found"
 
 ## 2.9 `/room` — Private Rooms
 
@@ -2481,7 +2500,8 @@ No permission differences from a regular member (see 1.3e2 for the full checklis
 - [ ] Attempt to create an event with a date/time already in the past — confirm the bot handles it gracefully (rejects with a clear error, or accepts per design) rather than silently creating a broken past event
 
 #### Facebook mirroring (requires a connected Page — see 3.9u)
-- [ ] With `post_by_default` off, create an event with `facebook:true` and all fields filled in — confirm the reply ends with "Also posted to Facebook", and the Page has a new post showing the 🎲 title, 📅 date, 🕖 time, 📍 location, description, 🔗 link, and "💬 RSVP and see the game lineup on our Discord: <invite>" (if an invite is configured) — and **no** member names
+- [ ] With `post_by_default` off, create an event with `facebook:true` and all fields filled in — confirm the reply says "Also posted to Facebook", and the Page has a new post showing the 🎲 title, 📅 date, 🕖 time, 📍 location, description, 🔗 link, and "💬 RSVP and see the game lineup on our Discord: <invite>" (if an invite is configured) — and **no** member names
+- [ ] In that same reply, confirm a "📅 Create a matching Facebook Event" link appears, and that it opens the pre-filled form described in 2.8k
 - [ ] Create an event without `facebook` while `post_by_default` is off — confirm nothing is posted to Facebook and the reply has no Facebook line
 - [ ] Set `post_by_default:true` (3.9u) and create an event without `facebook` — confirm it posts to Facebook; then create one with `facebook:false` — confirm it does not
 - [ ] Create a Facebook-posted event whose description mentions a member (`@someone`) and uses `**bold**` — confirm the Facebook post shows the text without the mention or the asterisks
@@ -2513,7 +2533,7 @@ No permission differences from a regular member (see 1.3e2 for the full checklis
 - [ ] Attempt to parse an invalid date/time — confirm a clear parse error, matching `/host event create`'s error style
 
 #### Facebook mirroring (requires a connected Page — see 3.9u)
-- [ ] On an event that was posted to Facebook, run `/host event edit id:<event-id> location:New Venue` — confirm the reply ends with "Facebook post updated" and the existing Facebook post's 📍 line changes in place (no second post)
+- [ ] On an event that was posted to Facebook, run `/host event edit id:<event-id> location:New Venue` — confirm the reply says "Facebook post updated", followed by the reminder to update any Facebook Event by hand, and that the existing Facebook post's 📍 line changes in place (no second post)
 - [ ] On an event that was **not** posted to Facebook, run `/host event edit id:<event-id> location:New Venue` — confirm nothing happens on Facebook and the reply has no Facebook line
 - [ ] On an event that was not posted to Facebook, run `/host event edit id:<event-id> facebook:true` with no other options — confirm it's accepted (no "Provide at least one field" error), the reply ends with "Posted to Facebook", and the post appears on the Page
 - [ ] Run `/host event edit id:<event-id> facebook:true` again on that same event — confirm the existing post is refreshed, not duplicated
@@ -2601,6 +2621,10 @@ See 2.8f for the full checklist — this Admin-tier pass just confirms Admins re
 ### 3.8j `/host event repost`
 
 See 2.8j for the full checklist — this Admin-tier pass just confirms Admins retain the same access Hosts have: run `/host event repost item:All of the above` in an active event channel and confirm the lineup, games to bring, and Quick Actions messages are reposted and pinned.
+
+### 3.8k `/host event facebook-event`
+
+See 2.8k for the full checklist — this Admin-tier pass just confirms Admins have the same access: run `/host event facebook-event id:<id>` for an event posted to Facebook and confirm the pre-filled link appears.
 
 ## 3.9 `/admin` — Admin Commands
 
