@@ -4,6 +4,7 @@ import type { GameNight } from '../src/utils/storage';
 vi.mock('../src/social/facebookClient', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/social/facebookClient')>()),
   createPagePost: vi.fn(async () => '999_1'),
+  createPagePhotoPost: vi.fn(async () => '999_photo'),
   updatePagePost: vi.fn(async () => {}),
   deletePagePost: vi.fn(async () => {}),
 }));
@@ -17,6 +18,7 @@ import {
   markGameNightCancelledOnFacebook,
   publishGameNightToFacebook,
   removeGameNightFromFacebook,
+  replaceGameNightOnFacebook,
   shouldPostToFacebook,
   stripDiscordMarkup,
   syncGameNightToFacebook,
@@ -52,6 +54,7 @@ function makeGameNight(overrides: Partial<GameNight> = {}): GameNight {
 
 beforeEach(() => {
   vi.mocked(client.createPagePost).mockClear();
+  vi.mocked(client.createPagePhotoPost).mockClear();
   vi.mocked(client.updatePagePost).mockClear();
   vi.mocked(client.deletePagePost).mockClear();
   vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -160,19 +163,36 @@ describe('publishGameNightToFacebook', () => {
     const result = await publishGameNightToFacebook(
       makeGameNight(),
       { facebookPageId: PAGE_ID, discordInviteUrl: 'https://discord.gg/rebels' },
+      null,
       ENV,
     );
 
-    expect(result).toEqual({ status: 'posted', postId: '999_1', pageId: PAGE_ID });
+    expect(result).toEqual({ status: 'posted', postId: '999_1', pageId: PAGE_ID, hasFlyer: false });
     expect(client.createPagePost).toHaveBeenCalledWith(
       PAGE_ID,
       'page-token',
       expect.stringContaining('https://discord.gg/rebels'),
     );
+    expect(client.createPagePhotoPost).not.toHaveBeenCalled();
+  });
+
+  it('posts a photo captioned with the event text when a flyer is given', async () => {
+    const flyer = Buffer.from('png-bytes');
+
+    const result = await publishGameNightToFacebook(makeGameNight(), { facebookPageId: PAGE_ID }, flyer, ENV);
+
+    expect(result).toEqual({ status: 'posted', postId: '999_photo', pageId: PAGE_ID, hasFlyer: true });
+    expect(client.createPagePhotoPost).toHaveBeenCalledWith(
+      PAGE_ID,
+      'page-token',
+      expect.stringContaining('🎲 Board Game Bash'),
+      flyer,
+    );
+    expect(client.createPagePost).not.toHaveBeenCalled();
   });
 
   it('fails without calling Facebook when no Page is configured', async () => {
-    const result = await publishGameNightToFacebook(makeGameNight(), {}, ENV);
+    const result = await publishGameNightToFacebook(makeGameNight(), {}, null, ENV);
 
     expect(result.status).toBe('failed');
     expect(result.status === 'failed' && result.reason).toContain('/admin facebook config');
@@ -180,7 +200,7 @@ describe('publishGameNightToFacebook', () => {
   });
 
   it('fails with the env var name when the token is missing', async () => {
-    const result = await publishGameNightToFacebook(makeGameNight(), { facebookPageId: PAGE_ID }, {});
+    const result = await publishGameNightToFacebook(makeGameNight(), { facebookPageId: PAGE_ID }, null, {});
 
     expect(result.status === 'failed' && result.reason).toContain('FACEBOOK_PAGE_TOKEN_999');
     expect(client.createPagePost).not.toHaveBeenCalled();
@@ -189,7 +209,7 @@ describe('publishGameNightToFacebook', () => {
   it('returns the Graph API reason instead of throwing', async () => {
     vi.mocked(client.createPagePost).mockRejectedValueOnce(new client.FacebookApiError('token expired', 190));
 
-    const result = await publishGameNightToFacebook(makeGameNight(), { facebookPageId: PAGE_ID }, ENV);
+    const result = await publishGameNightToFacebook(makeGameNight(), { facebookPageId: PAGE_ID }, null, ENV);
 
     expect(result).toEqual({ status: 'failed', reason: 'token expired' });
   });
@@ -197,9 +217,67 @@ describe('publishGameNightToFacebook', () => {
   it('returns a generic reason for unexpected errors instead of throwing', async () => {
     vi.mocked(client.createPagePost).mockRejectedValueOnce(new Error('boom'));
 
-    const result = await publishGameNightToFacebook(makeGameNight(), { facebookPageId: PAGE_ID }, ENV);
+    const result = await publishGameNightToFacebook(makeGameNight(), { facebookPageId: PAGE_ID }, null, ENV);
 
     expect(result).toEqual({ status: 'failed', reason: 'unexpected error talking to Facebook' });
+  });
+});
+
+describe('replaceGameNightOnFacebook', () => {
+  const posted = () => makeGameNight({ facebookPostId: '999_old', facebookPageId: PAGE_ID, facebookPostHasFlyer: true });
+  const flyer = Buffer.from('new-flyer');
+
+  it('is a no-op for events that were never posted', async () => {
+    expect(await replaceGameNightOnFacebook(makeGameNight(), {}, flyer, ENV)).toEqual({ status: 'not-posted' });
+    expect(client.createPagePhotoPost).not.toHaveBeenCalled();
+  });
+
+  it('posts the new flyer first, then deletes the old post', async () => {
+    const result = await replaceGameNightOnFacebook(posted(), {}, flyer, ENV);
+
+    expect(result).toEqual({ status: 'replaced', postId: '999_photo', pageId: PAGE_ID, hasFlyer: true, oldPostRemoved: true });
+    expect(client.createPagePhotoPost).toHaveBeenCalledWith(PAGE_ID, 'page-token', expect.any(String), flyer);
+    expect(client.deletePagePost).toHaveBeenCalledWith('999_old', 'page-token');
+    expect(vi.mocked(client.createPagePhotoPost).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(client.deletePagePost).mock.invocationCallOrder[0],
+    );
+  });
+
+  it('falls back to a text post when no flyer could be rendered', async () => {
+    const result = await replaceGameNightOnFacebook(posted(), {}, null, ENV);
+
+    expect(result.status === 'replaced' && result.hasFlyer).toBe(false);
+    expect(client.createPagePost).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the old post untouched when the new post fails', async () => {
+    vi.mocked(client.createPagePhotoPost).mockRejectedValueOnce(new client.FacebookApiError('rate limited', 4));
+
+    expect(await replaceGameNightOnFacebook(posted(), {}, flyer, ENV)).toEqual({ status: 'failed', reason: 'rate limited' });
+    expect(client.deletePagePost).not.toHaveBeenCalled();
+  });
+
+  it('reports when the old post could not be deleted', async () => {
+    vi.mocked(client.deletePagePost).mockRejectedValueOnce(new client.FacebookApiError('rate limited', 4));
+
+    const result = await replaceGameNightOnFacebook(posted(), {}, flyer, ENV);
+
+    expect(result.status === 'replaced' && result.oldPostRemoved).toBe(false);
+  });
+
+  it('treats an old post that is already gone as removed', async () => {
+    vi.mocked(client.deletePagePost).mockRejectedValueOnce(new client.FacebookApiError('Unsupported delete request', 100));
+
+    const result = await replaceGameNightOnFacebook(posted(), {}, flyer, ENV);
+
+    expect(result.status === 'replaced' && result.oldPostRemoved).toBe(true);
+  });
+
+  it('reports a missing token without calling Facebook', async () => {
+    const result = await replaceGameNightOnFacebook(posted(), {}, flyer, {});
+
+    expect(result.status === 'failed' && result.reason).toContain('FACEBOOK_PAGE_TOKEN_999');
+    expect(client.createPagePhotoPost).not.toHaveBeenCalled();
   });
 });
 

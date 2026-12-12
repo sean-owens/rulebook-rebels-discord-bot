@@ -21,6 +21,7 @@ import {
 import { findGameNamesByPartial, loadLibraryForGuild } from '../utils/libraryStorage';
 import { handleAutoSyncConfig } from './autoSyncConfig';
 import { handleFacebookConfig, handleFacebookTest } from './facebookConfig';
+import { handleFlyerConfig, handleFlyerPreview } from './flyerConfig';
 import {
   handleAdd as handleTagAdd,
   handleRemove as handleTagRemove,
@@ -600,6 +601,53 @@ export const data = new SlashCommandBuilder()
       .addSubcommand((sub) =>
         sub.setName('test').setDescription('Check the bot can reach the configured Facebook Page (posts nothing)'),
       ),
+  )
+  // ── flyer group ───────────────────────────────────────────────────────────────
+  .addSubcommandGroup((group) =>
+    group
+      .setName('flyer')
+      .setDescription('Auto-generated event flyers')
+      .addSubcommand((sub) =>
+        sub
+          .setName('config')
+          .setDescription('Turn event flyers on/off and set their logo and colours')
+          .addBooleanOption((opt) =>
+            opt
+              .setName('enabled')
+              .setDescription('Generate a flyer for each new event, on Discord and Facebook (default: off)')
+              .setRequired(false),
+          )
+          .addAttachmentOption((opt) =>
+            opt
+              .setName('logo')
+              .setDescription('Logo shown at the top (PNG/JPEG, max 4 MB — transparent PNG looks best)')
+              .setRequired(false),
+          )
+          .addBooleanOption((opt) =>
+            opt.setName('remove_logo').setDescription('Remove the uploaded logo').setRequired(false),
+          )
+          .addStringOption((opt) =>
+            opt
+              .setName('background_color')
+              .setDescription('Background colour as hex, e.g. #5b9aa6, or "default"')
+              .setRequired(false),
+          )
+          .addStringOption((opt) =>
+            opt
+              .setName('accent_color')
+              .setDescription('Heading colour as hex, e.g. #e8d5b5, or "default"')
+              .setRequired(false),
+          )
+          .addStringOption((opt) =>
+            opt
+              .setName('text_color')
+              .setDescription('Body text colour as hex, e.g. #1d2a2f, or "default"')
+              .setRequired(false),
+          ),
+      )
+      .addSubcommand((sub) =>
+        sub.setName('preview').setDescription('Preview the flyer for your next event (or a sample) — posts nothing'),
+      ),
   );
 
 export async function handleAutocomplete(interaction: AutocompleteInteraction): Promise<void> {
@@ -660,6 +708,9 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
   } else if (group === 'facebook') {
     if (sub === 'config') await handleFacebookConfig(interaction);
     else if (sub === 'test') await handleFacebookTest(interaction);
+  } else if (group === 'flyer') {
+    if (sub === 'config') await handleFlyerConfig(interaction);
+    else if (sub === 'preview') await handleFlyerPreview(interaction);
   }
 }
 

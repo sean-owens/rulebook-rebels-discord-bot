@@ -168,6 +168,17 @@ export interface GuildConfig {
   // Invite link appended to every Facebook post so people seeing it there can join
   // the server to RSVP. Unset = the post just omits that line.
   discordInviteUrl?: string;
+  // Auto-generated event flyer (see src/flyer/), attached to the Discord RSVP post
+  // and used as the Facebook photo. Off by default — it adds an image to every
+  // new event post, which existing servers didn't ask for. Set via /admin flyer config.
+  flyerEnabled?: boolean;
+  // Storage key of the guild's uploaded flyer logo (see src/flyer/eventFlyer.ts).
+  // Unset = the flyer has no logo, so no server ever shows another's branding.
+  flyerLogoFile?: string;
+  // Flyer colours as #rrggbb; unset ones fall back to DEFAULT_FLYER_THEME.
+  flyerBackgroundColor?: string;
+  flyerAccentColor?: string;
+  flyerTextColor?: string;
 }
 
 // On by default: a member who linked BGG and imported once expects their library to

@@ -40,6 +40,7 @@ vi.mock('../src/utils/pins', () => ({
 vi.mock('../src/social/facebookClient', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/social/facebookClient')>()),
   createPagePost: vi.fn(async () => '1234567890_555'),
+  createPagePhotoPost: vi.fn(async () => '1234567890_777'),
   updatePagePost: vi.fn(async () => {}),
   deletePagePost: vi.fn(async () => {}),
 }));
@@ -330,6 +331,7 @@ describe('handleCreate', () => {
 
     return {
       id: 'guild-1',
+      name: 'Rulebook Rebels',
       client: {},
       roles: { everyone: { id: 'everyone-role' } },
       members: { fetchMe: vi.fn(async () => ({ id: 'bot-member' })) },
@@ -585,6 +587,64 @@ describe('handleCreate', () => {
       expect(reply).toContain(`/host event edit id:${gn.id} facebook:true`);
     });
   });
+
+  describe('flyers', () => {
+    beforeEach(async () => {
+      const client = await import('../src/social/facebookClient');
+      vi.mocked(client.createPagePost).mockClear();
+      vi.mocked(client.createPagePhotoPost).mockClear();
+      process.env[FB_TOKEN_ENV] = 'test-token';
+    });
+
+    afterEach(() => {
+      delete process.env[FB_TOKEN_ENV];
+    });
+
+    it('attaches a generated flyer to the RSVP post when flyers are on', async () => {
+      const { handleCreate } = await import('../src/commands/gamenight');
+      const { updateGuildConfig } = await import('../src/utils/config');
+      await updateGuildConfig('guild-1', { flyerEnabled: true });
+      const guild = makeGuild();
+
+      await handleCreate(makeCreateInteraction('Board Game Bash', guild));
+
+      const sent = guild._announcementChannel.send.mock.calls[0][0] as any;
+      expect(sent.files).toHaveLength(1);
+      expect(sent.files[0].name).toBe('event-flyer.png');
+    });
+
+    it('attaches no flyer when flyers are off', async () => {
+      const { handleCreate } = await import('../src/commands/gamenight');
+      const guild = makeGuild();
+
+      await handleCreate(makeCreateInteraction('Board Game Bash', guild));
+
+      expect((guild._announcementChannel.send.mock.calls[0][0] as any).files).toEqual([]);
+    });
+
+    it('posts the flyer as a Facebook photo and records that the post has one', async () => {
+      const { handleCreate } = await import('../src/commands/gamenight');
+      const client = await import('../src/social/facebookClient');
+      const { loadGameNights } = await import('../src/utils/storage');
+      const { updateGuildConfig } = await import('../src/utils/config');
+      await updateGuildConfig('guild-1', { flyerEnabled: true, facebookPageId: FB_PAGE_ID });
+      const interaction = makeCreateInteraction('Board Game Bash', makeGuild(), { facebook: true });
+
+      await handleCreate(interaction);
+
+      expect(client.createPagePhotoPost).toHaveBeenCalledWith(
+        FB_PAGE_ID,
+        'test-token',
+        expect.stringContaining('Board Game Bash'),
+        expect.any(Buffer),
+      );
+      expect(client.createPagePost).not.toHaveBeenCalled();
+      const [gn] = await loadGameNights();
+      expect(gn.facebookPostId).toBe('1234567890_777');
+      expect(gn.facebookPostHasFlyer).toBe(true);
+      expect(interaction.editReply).toHaveBeenCalledWith(expect.stringContaining('Also posted to Facebook with the flyer'));
+    });
+  });
 });
 
 // ── handleCreate — forum channel status tags ────────────────────────────────
@@ -627,6 +687,7 @@ describe('handleCreate — forum announcements channel', () => {
     );
     return {
       id: 'guild-1',
+      name: 'Rulebook Rebels',
       client: {},
       roles: { everyone: { id: 'everyone-role' } },
       members: { fetchMe: vi.fn(async () => ({ id: 'bot-member' })) },
@@ -870,6 +931,7 @@ describe('handleEdit', () => {
   ) {
     return {
       guild: {
+        name: 'Rulebook Rebels',
         scheduledEvents: { fetch: vi.fn(async () => client._scheduledEvent) },
       },
       guildId: 'guild-1',
@@ -1200,6 +1262,118 @@ describe('handleEdit', () => {
 
       expect(deletePagePost).not.toHaveBeenCalled();
       expect(interaction.editReply).toHaveBeenCalledWith(expect.stringContaining('nothing to remove'));
+    });
+  });
+
+  describe('flyers', () => {
+    const NO_STRING_CHANGES = { title: null, date: null, time: null, end_time: null, location: null, link: null, description: null };
+    const POSTED_WITH_FLYER = { facebookPostId: '1234567890_old', facebookPageId: FB_PAGE_ID, facebookPostHasFlyer: true };
+
+    beforeEach(async () => {
+      const client = await import('../src/social/facebookClient');
+      for (const fn of [client.createPagePost, client.createPagePhotoPost, client.updatePagePost, client.deletePagePost]) {
+        vi.mocked(fn).mockClear();
+      }
+      const { updateGuildConfig } = await import('../src/utils/config');
+      await updateGuildConfig('guild-1', { flyerEnabled: true, facebookPageId: FB_PAGE_ID });
+      process.env[FB_TOKEN_ENV] = 'test-token';
+    });
+
+    afterEach(() => {
+      delete process.env[FB_TOKEN_ENV];
+    });
+
+    it('swaps the RSVP post flyer for a re-rendered one when a printed detail changes', async () => {
+      const { handleEdit } = await import('../src/commands/gamenight');
+      await seedGameNight();
+      const client = makeClientForEdit();
+
+      await handleEdit(makeEditInteraction({ id: 'gn-edit-1', ...NO_STRING_CHANGES, location: 'New Venue' }, client));
+
+      const edit = client._announcementMsg.edit.mock.calls[0][0] as any;
+      expect(edit.attachments).toEqual([]);
+      expect(edit.files).toHaveLength(1);
+    });
+
+    it('leaves the RSVP post flyer alone when only the link changes', async () => {
+      const { handleEdit } = await import('../src/commands/gamenight');
+      await seedGameNight();
+      const client = makeClientForEdit();
+
+      await handleEdit(makeEditInteraction({ id: 'gn-edit-1', ...NO_STRING_CHANGES, link: 'https://maps.example' }, client));
+
+      const edit = client._announcementMsg.edit.mock.calls[0][0] as any;
+      expect(edit.files).toBeUndefined();
+      expect(edit.attachments).toBeUndefined();
+    });
+
+    it('replaces a Facebook flyer post when a printed detail changes, and warns about lost likes', async () => {
+      const { handleEdit } = await import('../src/commands/gamenight');
+      const fb = await import('../src/social/facebookClient');
+      const { findGameNight } = await import('../src/utils/storage');
+      await seedGameNight(POSTED_WITH_FLYER);
+      const interaction = makeEditInteraction({ id: 'gn-edit-1', ...NO_STRING_CHANGES, location: 'New Venue' }, makeClientForEdit());
+
+      await handleEdit(interaction);
+
+      expect(fb.createPagePhotoPost).toHaveBeenCalledWith(FB_PAGE_ID, 'test-token', expect.stringContaining('📍 New Venue'), expect.any(Buffer));
+      expect(fb.deletePagePost).toHaveBeenCalledWith('1234567890_old', 'test-token');
+      expect(fb.updatePagePost).not.toHaveBeenCalled();
+      expect((await findGameNight('gn-edit-1'))?.facebookPostId).toBe('1234567890_777');
+      const reply = interaction.editReply.mock.calls[0][0] as string;
+      expect(reply).toContain('Replaced the Facebook post with the updated flyer');
+      expect(reply).toContain("likes and comments on the old post don't carry over");
+    });
+
+    it('edits a Facebook flyer post in place when only the link changes', async () => {
+      const { handleEdit } = await import('../src/commands/gamenight');
+      const fb = await import('../src/social/facebookClient');
+      await seedGameNight(POSTED_WITH_FLYER);
+      const interaction = makeEditInteraction({ id: 'gn-edit-1', ...NO_STRING_CHANGES, link: 'https://maps.example' }, makeClientForEdit());
+
+      await handleEdit(interaction);
+
+      expect(fb.updatePagePost).toHaveBeenCalledWith('1234567890_old', 'test-token', expect.stringContaining('https://maps.example'));
+      expect(fb.createPagePhotoPost).not.toHaveBeenCalled();
+      expect(fb.deletePagePost).not.toHaveBeenCalled();
+    });
+
+    it('edits a text-only Facebook post in place even when flyers are now on', async () => {
+      const { handleEdit } = await import('../src/commands/gamenight');
+      const fb = await import('../src/social/facebookClient');
+      await seedGameNight({ facebookPostId: '1234567890_text', facebookPageId: FB_PAGE_ID });
+
+      await handleEdit(makeEditInteraction({ id: 'gn-edit-1', ...NO_STRING_CHANGES, location: 'New Venue' }, makeClientForEdit()));
+
+      expect(fb.updatePagePost).toHaveBeenCalledWith('1234567890_text', 'test-token', expect.stringContaining('New Venue'));
+      expect(fb.createPagePhotoPost).not.toHaveBeenCalled();
+    });
+
+    it('keeps the old post and says so when replacing fails', async () => {
+      const { handleEdit } = await import('../src/commands/gamenight');
+      const fb = await import('../src/social/facebookClient');
+      const { findGameNight } = await import('../src/utils/storage');
+      vi.mocked(fb.createPagePhotoPost).mockRejectedValueOnce(new fb.FacebookApiError('rate limited', 4));
+      await seedGameNight(POSTED_WITH_FLYER);
+      const interaction = makeEditInteraction({ id: 'gn-edit-1', ...NO_STRING_CHANGES, location: 'New Venue' }, makeClientForEdit());
+
+      await handleEdit(interaction);
+
+      expect(fb.deletePagePost).not.toHaveBeenCalled();
+      expect((await findGameNight('gn-edit-1'))?.facebookPostId).toBe('1234567890_old');
+      expect(interaction.editReply).toHaveBeenCalledWith(expect.stringContaining("Couldn't replace the Facebook post"));
+    });
+
+    it('facebook:true on an unposted event publishes it with the flyer', async () => {
+      const { handleEdit } = await import('../src/commands/gamenight');
+      const fb = await import('../src/social/facebookClient');
+      const { findGameNight } = await import('../src/utils/storage');
+      await seedGameNight();
+
+      await handleEdit(makeEditInteraction({ id: 'gn-edit-1', ...NO_STRING_CHANGES }, makeClientForEdit(), { facebook: true }));
+
+      expect(fb.createPagePhotoPost).toHaveBeenCalledTimes(1);
+      expect((await findGameNight('gn-edit-1'))?.facebookPostHasFlyer).toBe(true);
     });
   });
 });

@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { S3Client, GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, GetObjectCommand, PutObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 
 const BUCKET = process.env.AWS_S3_BUCKET_NAME;
 
@@ -107,9 +107,68 @@ export async function writeText(
   fileCache.set(cacheKey(filename), content);
 }
 
+// Binary counterparts of readText/writeText, for files that aren't JSON (e.g. a
+// guild's flyer logo — see src/flyer/flyerAssets.ts). Same S3-or-local-disk
+// split and the same single-instance caching caveat as fileCache above.
+const binaryCache = new Map<string, Buffer | typeof NOT_FOUND>();
+
+export async function readBinary(filename: string): Promise<Buffer | null> {
+  const key = cacheKey(filename);
+  const cached = binaryCache.get(key);
+  if (cached !== undefined) return cached === NOT_FOUND ? null : cached;
+
+  if (BUCKET) {
+    try {
+      const response = await s3Client().send(new GetObjectCommand({ Bucket: BUCKET, Key: filename }));
+      const bytes = await response.Body?.transformToByteArray();
+      const data = bytes ? Buffer.from(bytes) : null;
+      binaryCache.set(key, data ?? NOT_FOUND);
+      return data;
+    } catch (err) {
+      if (isNotFoundError(err)) {
+        binaryCache.set(key, NOT_FOUND);
+        return null;
+      }
+      throw err;
+    }
+  }
+
+  const file = path.join(dataDir(), filename);
+  if (!fs.existsSync(file)) {
+    binaryCache.set(key, NOT_FOUND);
+    return null;
+  }
+  const data = fs.readFileSync(file);
+  binaryCache.set(key, data);
+  return data;
+}
+
+export async function writeBinary(filename: string, data: Buffer, contentType: string): Promise<void> {
+  if (BUCKET) {
+    await s3Client().send(
+      new PutObjectCommand({ Bucket: BUCKET, Key: filename, Body: data, ContentType: contentType }),
+    );
+  } else {
+    const file = path.join(dataDir(), filename);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, data);
+  }
+  binaryCache.set(cacheKey(filename), data);
+}
+
+export async function deleteBinary(filename: string): Promise<void> {
+  if (BUCKET) {
+    await s3Client().send(new DeleteObjectCommand({ Bucket: BUCKET, Key: filename }));
+  } else {
+    fs.rmSync(path.join(dataDir(), filename), { force: true });
+  }
+  binaryCache.set(cacheKey(filename), NOT_FOUND);
+}
+
 // Exposed for tests that need a clean slate between runs sharing a process.
 export function clearReadCache(): void {
   fileCache.clear();
+  binaryCache.clear();
 }
 
 export async function readJson<T>(filename: string, fallback: T): Promise<T> {

@@ -59,14 +59,16 @@ async function graphRequest<T>(
   method: 'GET' | 'POST' | 'DELETE',
   path: string,
   token: string,
-  params: Record<string, string> = {},
+  params: Record<string, string> | FormData = {},
 ): Promise<T> {
   // Token goes in the Authorization header (never the URL) so it can't leak
   // into request logs or error messages that echo the URL.
   const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
   let url = `${GRAPH_BASE_URL}/${path}`;
-  let body: URLSearchParams | undefined;
-  if (method === 'POST') {
+  let body: URLSearchParams | FormData | undefined;
+  if (params instanceof FormData) {
+    body = params; // fetch sets the multipart Content-Type (with boundary) itself
+  } else if (method === 'POST') {
     body = new URLSearchParams(params);
     headers['Content-Type'] = 'application/x-www-form-urlencoded';
   } else if (Object.keys(params).length > 0) {
@@ -94,6 +96,26 @@ async function graphRequest<T>(
 export async function createPagePost(pageId: string, token: string, message: string): Promise<string> {
   const json = await graphRequest<{ id: string }>('POST', `${pageId}/feed`, token, { message });
   return json.id;
+}
+
+// Publishes a photo post (e.g. an event flyer) with `caption` as its text.
+// Returns the feed post's ID — not the photo object's — because that's the ID
+// updatePagePost/deletePagePost work with: editing a photo post's text via the
+// post ID was confirmed against the live API, while editing the photo object's
+// caption is refused (#3, "Application does not have the capability").
+export async function createPagePhotoPost(
+  pageId: string,
+  token: string,
+  caption: string,
+  image: Buffer,
+  filename = 'flyer.png',
+): Promise<string> {
+  const form = new FormData();
+  form.set('caption', caption);
+  form.set('source', new Blob([new Uint8Array(image)], { type: 'image/png' }), filename);
+  const json = await graphRequest<{ id: string; post_id?: string }>('POST', `${pageId}/photos`, token, form);
+  if (!json.post_id) throw new FacebookApiError('Facebook accepted the photo but did not return a post ID', null);
+  return json.post_id;
 }
 
 export async function updatePagePost(postId: string, token: string, message: string): Promise<void> {

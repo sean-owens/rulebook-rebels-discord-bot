@@ -52,6 +52,10 @@ export interface GameNight {
   // configured page changes afterwards.
   facebookPostId?: string;
   facebookPageId?: string;
+  // True when the Facebook post is a flyer photo rather than a text post. A
+  // photo's image can't be swapped, so edits to details printed on the flyer
+  // replace the post instead of editing it (see applyFacebookEdit in gamenight.ts).
+  facebookPostHasFlyer?: boolean;
 }
 
 export async function loadGameNights(): Promise<GameNight[]> {
