@@ -45,7 +45,7 @@ Everything in this group (Parts 1–4, 6) can be completed solo by one tester ho
 
 ## 1.1 `/help`
 
-**What it does:** Displays an ephemeral embed listing all available commands. Shows a Host section to members with Manage Events permission. Shows an Admin section to members with Manage Guild permission.
+**What it does:** Displays an ephemeral embed listing all available commands. Shows a Host section to members with Manage Events permission. Members with Manage Guild permission also get the Admin commands in a second ephemeral message, because Discord caps the text of all embeds in one message at 6000 characters.
 
 - [ ] 👑 Run `/help` as a regular member — confirm only user-facing command sections appear (`/event`, `/game`, `/library`, `/myroles`, `/bgg`, `/marketplace`, `/room`) with **no Host or Admin section**
 - [ ] Confirm `/game cancel` description says "Remove your own game suggestion"
@@ -1879,9 +1879,10 @@ Admins retain full Regular Member and Host access, so this part fully repeats Pa
 
 ## 3.1 `/help`
 
-**What it does:** Displays an ephemeral embed listing all available commands, tier-filtered to the invoking user's permissions.
+**What it does:** Displays an ephemeral embed listing all available commands, tier-filtered to the invoking user's permissions. For admins, the Admin commands follow in a second ephemeral message titled "Admin commands", because the full list is over Discord's 6000-character limit for one message.
 
-- [ ] Run `/help` as an admin — confirm all three sections appear: user commands, **🎪 /host**, and **🔧 /admin**, now split across **🔧 /admin — Server & library configuration** and **🔧 /admin — Welcome, marketplace & rooms** (regression check: this used to be one field that silently exceeded Discord's 1024-character field limit and made `/help` fail with no response at all for every admin)
+- [ ] Run `/help` as an admin — confirm **two** ephemeral messages appear: the first with the user commands and **🎪 /host**, the second titled "Admin commands" with **🔧 /admin — Server & library configuration**, **🔧 /admin — Welcome, marketplace, Facebook & flyers**, and **🔧 /admin — Rooms, challenge & usage**. Regression check: the admin list once exceeded Discord's 1024-character field limit, and later its 6000-character per-message limit. Both made `/help` fail with no response at all for every admin.
+- [ ] Confirm the "Admin commands" message lists `/admin facebook config`/`test` and `/admin flyer config`/`preview`
 - [ ] Confirm `/game cancel` description says "Remove your own game suggestion"
 - [ ] Confirm `/library clear` description says "Remove all your own games at once"
 - [ ] Confirm the response is ephemeral
