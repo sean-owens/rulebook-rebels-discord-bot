@@ -68,6 +68,7 @@ describe('hint card', () => {
 describe('reveal card', () => {
   const reveal = (overrides = {}) => ({
     title: 'Catan',
+    dateLabel: 'December 12, 2026',
     boxArt: null,
     correctCount: 3,
     logo: null,
@@ -79,6 +80,7 @@ describe('reveal card', () => {
     expect(tree).toContain('THE ANSWER WAS');
     expect(tree).toContain('Catan');
     expect(tree).toContain('3 correct guesses!');
+    expect(tree).toContain('Revealed December 12, 2026');
   });
 
   it('handles nobody (or one person) guessing it', async () => {

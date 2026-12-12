@@ -324,7 +324,7 @@ export async function handleChallengeConfig(interaction: ChatInputCommandInterac
       `• ${scheduleLine('Hint 3', config.challengeClue3Weekday, config.challengeClue3Hour, config.challengeFrequency)}`,
       `• ${scheduleLine('Reveal', config.challengeRevealWeekday, config.challengeRevealHour, config.challengeFrequency)}`,
       `• Timezone: **${config.timezone}** (set via /admin event config)`,
-      `• Cleanup old posts on new cycle: **${config.challengeCleanupOldPosts ? 'Yes' : 'No'}**`,
+      `• Cleanup old posts on new cycle: **${config.challengeCleanupOldPosts ? 'Yes' : 'No'}**${config.challengeCleanupOldPosts && config.facebookChallengeEnabled ? ' (on Facebook, hint posts only — reveal posts are kept)' : ''}`,
       `• Facebook challenge (separate game, same schedule): **${config.facebookChallengeEnabled ? 'Yes' : 'No'}**`,
       config.facebookChallengeEnabled && facebookChallengeBlocker(config)
         ? `\n⚠️ The Facebook challenge can't run yet: ${facebookChallengeBlocker(config)}.`

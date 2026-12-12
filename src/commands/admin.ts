@@ -531,7 +531,7 @@ export const data = new SlashCommandBuilder()
           .addBooleanOption((opt) =>
             opt
               .setName('cleanup_old_posts')
-              .setDescription('Delete the previous cycle\'s hints/reveal when a new one starts (default: off)')
+              .setDescription('Delete the previous cycle\'s posts when a new one starts; Facebook keeps its reveal (default: off)')
               .setRequired(false),
           )
           .addBooleanOption((opt) =>

@@ -11,6 +11,7 @@ vi.mock('../src/social/facebookClient', async (importOriginal) => ({
   getPostComments: vi.fn(async () => []),
   hideComment: vi.fn(async () => {}),
   replyToComment: vi.fn(async () => 'reply-1'),
+  deletePagePost: vi.fn(async () => {}),
 }));
 
 // Rendering is covered in challengeCard.test.ts; a stub keeps these fast.
@@ -58,6 +59,7 @@ import {
   checkAndAdvanceFacebookChallenges,
   facebookChallengeBlocker,
   fetchBoxArt,
+  formatDateLabel,
   formatScheduleLabel,
   judgeGuess,
   pollFacebookChallengeComments,
@@ -70,6 +72,7 @@ import {
   getActiveFacebookChallenge,
   getFacebookChallengesForGuild,
   recordFacebookHintPosted,
+  revealFacebookChallenge,
 } from '../src/utils/facebookChallengeStorage';
 import { createWeeklyChallenge } from '../src/utils/boardGameChallengeStorage';
 import { getGuildConfig, updateGuildConfig } from '../src/utils/config';
@@ -204,15 +207,23 @@ describe('captions', () => {
 
   it('omits the Discord line when no invite is configured', () => {
     expect(buildHintCaption(challenge, 1, 'x')).not.toContain('Discord');
-    expect(buildRevealCaption(challenge)).not.toContain('Discord');
+    expect(buildRevealCaption(challenge, 'December 12, 2026')).not.toContain('Discord');
   });
 
-  it('reveal caption names the answer, the count, and the BGG link', () => {
-    const caption = buildRevealCaption({ ...challenge, correctCommentIds: ['a'] }, 'https://discord.gg/rebels');
-    expect(caption).toContain('The answer was: Catan!');
+  it('reveal caption names the answer, the date, the count, and the BGG link', () => {
+    const caption = buildRevealCaption({ ...challenge, correctCommentIds: ['a'] }, 'December 12, 2026', 'https://discord.gg/rebels');
+    expect(caption).toContain('The answer was: Catan! (revealed December 12, 2026)');
     expect(caption).toContain('1 correct guess —');
     expect(caption).toContain('https://boardgamegeek.com/boardgame/13');
-    expect(buildRevealCaption(challenge)).toContain('Nobody guessed it this time');
+    expect(buildRevealCaption(challenge, 'December 12, 2026')).toContain('Nobody guessed it this time');
+  });
+});
+
+describe('formatDateLabel', () => {
+  it("dates by the guild's timezone, not UTC", () => {
+    // 02:00 UTC on Dec 13 is still the evening of Dec 12 in New York.
+    expect(formatDateLabel(new Date('2026-12-13T02:00:00Z'), 'America/New_York')).toBe('December 12, 2026');
+    expect(formatDateLabel(new Date('2026-12-13T02:00:00Z'), 'UTC')).toBe('December 13, 2026');
   });
 });
 
@@ -489,5 +500,65 @@ describe('postFacebookReveal force mode', () => {
 
     const [saved] = await getFacebookChallengesForGuild(GUILD);
     expect(saved).toMatchObject({ revealed: true, revealPostId: null });
+  });
+
+  it('dates the reveal card and caption with the posting date in the guild timezone', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-13T02:00:00Z')); // still Dec 12 in New York
+    await enableFacebookChallenge({ timezone: 'America/New_York' });
+    const challenge = await seedChallenge();
+
+    await postFacebookReveal(challenge, await getGuildConfig(GUILD));
+
+    expect(vi.mocked(renderRevealCard).mock.calls[0][0].dateLabel).toBe('December 12, 2026');
+    expect(vi.mocked(client.createPagePhotoPost).mock.calls[0][2]).toContain('(revealed December 12, 2026)');
+  });
+});
+
+describe('cleaning up the previous cycle when a new one starts (cleanup_old_posts)', () => {
+  const MONDAY_8AM = new Date('2026-08-24T08:00:00Z').getTime();
+
+  beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(MONDAY_8AM);
+    // Last week's cycle: three hint posts and a reveal post.
+    const last = await createFacebookChallenge(GUILD, {
+      weekStart: '2026-08-17',
+      pageId: PAGE_ID,
+      bggId: '822',
+      title: 'Carcassonne',
+      clues: ['a', 'b', 'c'],
+      boxArtUrls: [],
+      bggLink: '',
+    });
+    for (const i of [1, 2, 3] as const) await recordFacebookHintPosted(GUILD, last.id, i, `old-hint-${i}`);
+    await revealFacebookChallenge(GUILD, last.id, 'old-reveal');
+  });
+
+  it("deletes the previous cycle's hint posts but keeps its reveal post", async () => {
+    await enableFacebookChallenge({ challengeCleanupOldPosts: true });
+
+    await checkAndAdvanceFacebookChallenges(MONDAY_8AM);
+
+    expect(vi.mocked(client.deletePagePost).mock.calls.map((c) => c[0])).toEqual(['old-hint-1', 'old-hint-2', 'old-hint-3']);
+    expect(client.createPagePhotoPost).toHaveBeenCalledTimes(1); // the new hint 1 still posts
+  });
+
+  it('deletes nothing when the setting is off', async () => {
+    await enableFacebookChallenge({ challengeCleanupOldPosts: false });
+
+    await checkAndAdvanceFacebookChallenges(MONDAY_8AM);
+
+    expect(client.deletePagePost).not.toHaveBeenCalled();
+  });
+
+  it("doesn't let a failed delete block the new cycle", async () => {
+    await enableFacebookChallenge({ challengeCleanupOldPosts: true });
+    vi.mocked(client.deletePagePost).mockRejectedValueOnce(new client.FacebookApiError('rate limited', 4));
+
+    await checkAndAdvanceFacebookChallenges(MONDAY_8AM);
+
+    expect(client.deletePagePost).toHaveBeenCalledTimes(3);
+    expect((await getActiveFacebookChallenge(GUILD))?.hintsPostedCount).toBe(1);
   });
 });
