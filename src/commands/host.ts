@@ -64,6 +64,12 @@ export const data = new SlashCommandBuilder()
           )
           .addStringOption((opt) =>
             opt.setName('description').setDescription('Optional extra notes').setRequired(false),
+          )
+          .addBooleanOption((opt) =>
+            opt
+              .setName('facebook')
+              .setDescription("Also post to the server's Facebook Page (default: server setting)")
+              .setRequired(false),
           ),
       )
       .addSubcommand((sub) =>
@@ -108,6 +114,12 @@ export const data = new SlashCommandBuilder()
           )
           .addStringOption((opt) =>
             opt.setName('description').setDescription('New extra notes').setRequired(false),
+          )
+          .addBooleanOption((opt) =>
+            opt
+              .setName('facebook')
+              .setDescription('true = post to Facebook (or refresh the post), false = delete the Facebook post')
+              .setRequired(false),
           ),
       )
       .addSubcommand((sub) =>

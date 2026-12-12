@@ -20,6 +20,7 @@ import {
 } from './library';
 import { findGameNamesByPartial, loadLibraryForGuild } from '../utils/libraryStorage';
 import { handleAutoSyncConfig } from './autoSyncConfig';
+import { handleFacebookConfig, handleFacebookTest } from './facebookConfig';
 import {
   handleAdd as handleTagAdd,
   handleRemove as handleTagRemove,
@@ -567,6 +568,38 @@ export const data = new SlashCommandBuilder()
               .setRequired(true),
           ),
       ),
+  )
+  // ── facebook group ────────────────────────────────────────────────────────────
+  .addSubcommandGroup((group) =>
+    group
+      .setName('facebook')
+      .setDescription('Mirror events to a Facebook Page')
+      .addSubcommand((sub) =>
+        sub
+          .setName('config')
+          .setDescription('Connect a Facebook Page and choose how events are posted there')
+          .addStringOption((opt) =>
+            opt
+              .setName('page_id')
+              .setDescription('Numeric Facebook Page ID (Page → About → Page transparency), or "none" to disconnect')
+              .setRequired(false),
+          )
+          .addBooleanOption((opt) =>
+            opt
+              .setName('post_by_default')
+              .setDescription('Post new events to Facebook unless the host says otherwise (default: off)')
+              .setRequired(false),
+          )
+          .addStringOption((opt) =>
+            opt
+              .setName('discord_invite')
+              .setDescription('Invite link added to Facebook posts so people can join to RSVP, or "none"')
+              .setRequired(false),
+          ),
+      )
+      .addSubcommand((sub) =>
+        sub.setName('test').setDescription('Check the bot can reach the configured Facebook Page (posts nothing)'),
+      ),
   );
 
 export async function handleAutocomplete(interaction: AutocompleteInteraction): Promise<void> {
@@ -624,6 +657,9 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
   } else if (group === 'challenge') {
     if (sub === 'config') await handleChallengeConfig(interaction);
     else if (sub === 'reset-scores') await handleChallengeResetScores(interaction);
+  } else if (group === 'facebook') {
+    if (sub === 'config') await handleFacebookConfig(interaction);
+    else if (sub === 'test') await handleFacebookTest(interaction);
   }
 }
 
