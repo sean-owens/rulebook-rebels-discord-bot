@@ -1,0 +1,149 @@
+// Renders an event flyer to PNG without a browser: satori lays out an
+// HTML/CSS-like element tree into SVG, and resvg rasterises that SVG. Pure
+// function of its input (no Discord/Facebook/storage access) so it can be
+// previewed, tested, and regenerated on demand — flyers are never stored, just
+// re-rendered from the event's current details.
+import { DISCORD_ICON, FACEBOOK_ICON } from './brandIcons';
+import { Child, El, brandQrCard, dataUrl, div, fontSizeFor, img, renderToPng, text, truncateText } from './satoriKit';
+
+export { fontSizeFor, truncateText };
+
+// 4:5 portrait — the largest aspect Facebook shows uncropped in the feed.
+export const FLYER_WIDTH = 1080;
+export const FLYER_HEIGHT = 1350;
+
+export interface FlyerTheme {
+  background: string;
+  accent: string; // headings ("presents", "Located at", the time)
+  text: string; // body text
+}
+
+export const DEFAULT_FLYER_THEME: FlyerTheme = {
+  background: '#5b9aa6',
+  accent: '#e8d5b5',
+  text: '#1d2a2f',
+};
+
+export interface FlyerLogo {
+  data: Buffer;
+  mimeType: 'image/png' | 'image/jpeg';
+}
+
+export interface FlyerContent {
+  groupName: string;
+  title: string;
+  weekday: string; // "Saturday"
+  dateLabel: string; // "January 30th"
+  timeLabel: string; // "11:00 AM – 8:00 PM"
+  location: string;
+  description: string;
+  logo: FlyerLogo | null;
+  discordUrl?: string;
+  facebookUrl?: string;
+  theme: FlyerTheme;
+}
+
+// Text limits, tuned against the fonts in satoriKit.ts.
+export const TITLE_MAX_CHARS = 44;
+export const LOCATION_MAX_CHARS = 90;
+export const DESCRIPTION_MAX_CHARS = 200;
+const GROUP_NAME_MAX_CHARS = 32;
+
+export async function buildFlyerTree(content: FlyerContent): Promise<El> {
+  const { theme } = content;
+  const title = truncateText(content.title, TITLE_MAX_CHARS);
+  const groupName = truncateText(content.groupName, GROUP_NAME_MAX_CHARS);
+  const location = truncateText(content.location, LOCATION_MAX_CHARS);
+  const description = truncateText(content.description, DESCRIPTION_MAX_CHARS);
+
+  const qrCards: El[] = [];
+  if (content.discordUrl) qrCards.push(await brandQrCard(content.discordUrl, DISCORD_ICON));
+  if (content.facebookUrl) qrCards.push(await brandQrCard(content.facebookUrl, FACEBOOK_ICON));
+
+  const children: El[] = [];
+  if (content.logo) {
+    children.push(img(dataUrl(content.logo.mimeType, content.logo.data), { width: 300, height: 270, objectFit: 'contain' }));
+  }
+  if (groupName) {
+    children.push(text({ fontSize: fontSizeFor(groupName, [[18, 60], [26, 50], [32, 42]]), fontWeight: 700, color: theme.accent, marginTop: 6 }, `${groupName} presents`));
+  }
+  children.push(
+    text(
+      { fontFamily: 'Heading', fontSize: fontSizeFor(title, [[18, 96], [24, 72], [32, 56], [44, 44]]), color: '#000000', lineHeight: 1.05, marginTop: 4, textAlign: 'center', maxWidth: 968 },
+      title,
+    ),
+    div(
+      { width: '100%', marginTop: 26 },
+      div(
+        { flexDirection: 'column', alignItems: 'center', flex: 1 },
+        text({ fontSize: 54, fontWeight: 700, color: theme.accent }, content.weekday),
+        text({ fontFamily: 'Heading', fontSize: 58, color: '#000000', marginTop: 8 }, content.dateLabel),
+      ),
+      div(
+        { flexDirection: 'column', alignItems: 'center', flex: 1 },
+        text({ fontSize: 54, fontWeight: 700, color: theme.accent }, 'Located at'),
+        text(
+          { fontSize: fontSizeFor(location, [[60, 34], [90, 28]]), fontWeight: 700, color: theme.text, marginTop: 6, textAlign: 'center', lineHeight: 1.35, maxWidth: 460 },
+          location,
+        ),
+      ),
+    ),
+  );
+
+  // Fills the space between the header and the QR codes, centring the time and
+  // description in it. It's also the only region allowed to shrink: if
+  // everything above runs long, the description gets clipped rather than
+  // pushing the QR codes off the flyer.
+  const body = div(
+    {
+      flexDirection: 'column',
+      alignItems: 'center',
+      justifyContent: 'center',
+      width: '100%',
+      flexGrow: 1,
+      flexShrink: 1,
+      minHeight: 0,
+      overflow: 'hidden',
+      padding: '20px 0',
+    },
+    text({ fontSize: 60, fontWeight: 700, color: theme.accent }, content.timeLabel),
+  );
+  if (description) {
+    (body.props.children as Child[]).push(
+      text(
+        { fontSize: fontSizeFor(description, [[100, 38], [160, 32], [200, 28]]), fontWeight: 700, color: theme.text, textAlign: 'center', marginTop: 22, lineHeight: 1.25, maxWidth: 920 },
+        description,
+      ),
+    );
+  }
+  children.push(body);
+
+  if (qrCards.length > 0) {
+    const scanText = div(
+      { flexDirection: 'column', alignItems: 'center', fontSize: 42, fontWeight: 900, color: theme.text, textAlign: 'center', lineHeight: 1.2 },
+      text({}, 'Scan to'),
+      text({}, 'join us!'),
+    );
+    // One card: card + text side by side, centred. Two: card, text, card.
+    const row = qrCards.length === 2 ? [qrCards[0], scanText, qrCards[1]] : [qrCards[0], div({ width: 60 }), scanText];
+    children.push(div({ width: '100%', alignItems: 'center', justifyContent: qrCards.length === 2 ? 'space-between' : 'center', marginTop: 'auto' }, ...row));
+  }
+
+  return div(
+    {
+      width: FLYER_WIDTH,
+      height: FLYER_HEIGHT,
+      flexDirection: 'column',
+      alignItems: 'center',
+      backgroundColor: theme.background,
+      padding: '36px 56px 44px',
+      fontFamily: 'Lato',
+      color: theme.text,
+    },
+    ...children,
+  );
+}
+
+export async function renderFlyer(content: FlyerContent): Promise<Buffer> {
+  return renderToPng(await buildFlyerTree(content), FLYER_WIDTH, FLYER_HEIGHT);
+}

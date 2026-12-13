@@ -8,6 +8,7 @@ import {
   handleArchiveOld as handleEventArchive,
   handlePrivacy as handleEventPrivacy,
   handleSetGreeters as handleEventSetGreeters,
+  handleFacebookEventLink as handleEventFacebookEvent,
 } from './gamenight';
 import { handleHostGameCancel } from './game';
 import { handleUnrequest as handleLibraryUnrequest } from './library';
@@ -64,6 +65,12 @@ export const data = new SlashCommandBuilder()
           )
           .addStringOption((opt) =>
             opt.setName('description').setDescription('Optional extra notes').setRequired(false),
+          )
+          .addBooleanOption((opt) =>
+            opt
+              .setName('facebook')
+              .setDescription("Also post to the server's Facebook Page (default: server setting)")
+              .setRequired(false),
           ),
       )
       .addSubcommand((sub) =>
@@ -108,6 +115,23 @@ export const data = new SlashCommandBuilder()
           )
           .addStringOption((opt) =>
             opt.setName('description').setDescription('New extra notes').setRequired(false),
+          )
+          .addBooleanOption((opt) =>
+            opt
+              .setName('facebook')
+              .setDescription('true = post to Facebook (or refresh the post), false = delete the Facebook post')
+              .setRequired(false),
+          ),
+      )
+      .addSubcommand((sub) =>
+        sub
+          .setName('facebook-event')
+          .setDescription('Get a pre-filled link to create a Facebook Event for a game night already posted there')
+          .addStringOption((opt) =>
+            opt
+              .setName('id')
+              .setDescription('Game night ID (shown in the event embed footer)')
+              .setRequired(true),
           ),
       )
       .addSubcommand((sub) =>
@@ -286,6 +310,7 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
     else if (sub === 'privacy') await handleEventPrivacy(interaction);
     else if (sub === 'greeters') await handleEventSetGreeters(interaction);
     else if (sub === 'repost') await handleEventRepost(interaction);
+    else if (sub === 'facebook-event') await handleEventFacebookEvent(interaction);
   } else if (group === 'game') {
     if (sub === 'cancel') await handleHostGameCancel(interaction);
   } else if (group === 'library') {

@@ -29,6 +29,16 @@ import { updateGameListPin, updateRequestPin, updateHubPin } from '../utils/requ
 import { findGamesByEvent, upsertGame, GameSuggestion } from '../utils/gameStorage';
 import { buildGameEmbed, buildGameButtons, buildBggAttachment } from '../utils/gameEmbeds';
 import { MAX_GREETERS } from '../utils/greeters';
+import {
+  isPostedToFacebook,
+  publishGameNightToFacebook,
+  removeGameNightFromFacebook,
+  replaceGameNightOnFacebook,
+  shouldPostToFacebook,
+  syncGameNightToFacebook,
+} from '../social/facebookPublisher';
+import { flyerAttachment, flyerFieldsChanged, generateEventFlyer } from '../flyer/eventFlyer';
+import { FACEBOOK_EVENT_EDIT_REMINDER, facebookEventLinkLine } from '../social/facebookEventLink';
 
 export const data = new SlashCommandBuilder()
   .setName('event')
@@ -182,6 +192,7 @@ export async function handleCreate(interaction: ChatInputCommandInteraction): Pr
   const location = interaction.options.getString('location') ?? (defaults.defaultLocation || 'TBD');
   const link = interaction.options.getString('link') ?? '';
   const description = interaction.options.getString('description') ?? defaults.defaultDescription;
+  const facebookOption = interaction.options.getBoolean('facebook');
 
   const timeZone = defaults.timezone;
 
@@ -326,6 +337,11 @@ export async function handleCreate(interaction: ChatInputCommandInteraction): Pr
     openChannel: defaults.openEventChannels ?? false,
   };
 
+  // Rendered once and shared by the Discord RSVP post and the Facebook post.
+  // null when the server hasn't turned flyers on (or rendering failed).
+  const flyer = await generateEventFlyer(gn, defaults, guild.name);
+  const flyerFiles = flyer ? [flyerAttachment(flyer)] : [];
+
   // Post RSVP embed — in announcements channel if configured, else command channel
   let announcementMsg: Message | null = null;
   let announcementMention = '';
@@ -347,6 +363,7 @@ export async function handleCreate(interaction: ChatInputCommandInteraction): Pr
           embeds: [buildGameNightEmbed(gn, {})],
           components: [buildGameNightButtons(id)],
           allowedMentions: FORUM_POST_ALLOWED_MENTIONS,
+          files: flyerFiles,
         },
       });
       gn.messageId = thread.id; // thread ID === starter message ID in Discord
@@ -359,6 +376,7 @@ export async function handleCreate(interaction: ChatInputCommandInteraction): Pr
         content: '@everyone',
         embeds: [buildGameNightEmbed(gn, {})],
         components: [buildGameNightButtons(id)],
+        files: flyerFiles,
       });
       gn.messageId = announcementMsg.id;
       gn.channelId = targetChannelId;
@@ -368,7 +386,23 @@ export async function handleCreate(interaction: ChatInputCommandInteraction): Pr
     console.warn('Could not post RSVP embed:', err);
   }
 
+  // Saved before the Facebook publish, so RSVP button clicks on the embed just
+  // posted above can find the event even if Facebook is slow to respond.
   await upsertGameNight(gn);
+
+  let facebookNote = '';
+  if (shouldPostToFacebook(facebookOption, defaults)) {
+    const result = await publishGameNightToFacebook(gn, defaults, flyer);
+    if (result.status === 'posted') {
+      recordFacebookPost(gn, result);
+      await upsertGameNight(gn);
+      facebookNote =
+        (result.hasFlyer ? '\nAlso posted to Facebook with the flyer.' : '\nAlso posted to Facebook.') +
+        facebookEventLinkLine(gn, defaults.discordInviteUrl);
+    } else {
+      facebookNote = `\n⚠️ Couldn't post to Facebook: ${result.reason}. Retry with \`/host event edit id:${gn.id} facebook:true\`.`;
+    }
+  }
 
   // Initialize pinned embeds in the event channel right away (even while empty)
   if (gn.eventChannelId) {
@@ -385,7 +419,7 @@ export async function handleCreate(interaction: ChatInputCommandInteraction): Pr
   }
 
   await interaction.editReply(
-    `Event created for **${date}** at **${time}**! RSVP embed posted in ${announcementMention || `<#${gn.channelId}>`}.`,
+    `Event created for **${date}** at **${time}**! RSVP embed posted in ${announcementMention || `<#${gn.channelId}>`}.${facebookNote}`,
   );
 }
 
@@ -424,6 +458,7 @@ export async function handleEdit(interaction: ChatInputCommandInteraction): Prom
   const newLocation = interaction.options.getString('location');
   const newLink = interaction.options.getString('link');
   const newDescription = interaction.options.getString('description');
+  const facebookOption = interaction.options.getBoolean('facebook');
 
   if (
     newTitle === null &&
@@ -432,7 +467,8 @@ export async function handleEdit(interaction: ChatInputCommandInteraction): Prom
     newRawEndTime === null &&
     newLocation === null &&
     newLink === null &&
-    newDescription === null
+    newDescription === null &&
+    facebookOption === null
   ) {
     await interaction.reply({
       content: 'Provide at least one field to update.',
@@ -441,7 +477,8 @@ export async function handleEdit(interaction: ChatInputCommandInteraction): Prom
     return;
   }
 
-  const timeZone = (await getGuildConfig(gn.guildId)).timezone;
+  const config = await getGuildConfig(gn.guildId);
+  const timeZone = config.timezone;
 
   const currentStart = new Date(gn.startTimeISO);
   const currentEnd = gn.endTimeISO ? new Date(gn.endTimeISO) : new Date(currentStart.getTime() + 4 * 60 * 60 * 1000);
@@ -515,6 +552,7 @@ export async function handleEdit(interaction: ChatInputCommandInteraction): Prom
   const timingChanged = startTime.getTime() !== currentStart.getTime() || endTime.getTime() !== currentEnd.getTime();
   const displayChanged =
     timingChanged || title !== (gn.title ?? 'Game Night') || location !== gn.location || newLink !== null || newDescription !== null;
+  const beforeEdit = { ...gn };
 
   gn.title = title;
   gn.date = date;
@@ -524,6 +562,12 @@ export async function handleEdit(interaction: ChatInputCommandInteraction): Prom
   gn.description = description;
   gn.startTimeISO = startTime.toISOString();
   gn.endTimeISO = endTime.toISOString();
+
+  // A new flyer is needed when something printed on it changed, or when the
+  // event is being posted to Facebook now (`facebook:true`).
+  const flyerChanged = flyerFieldsChanged(beforeEdit, gn);
+  const flyer =
+    flyerChanged || facebookOption === true ? await generateEventFlyer(gn, config, interaction.guild!.name) : null;
 
   // Sync the Discord scheduled event so native RSVP ("Interested") stays consistent.
   if (gn.discordEventId) {
@@ -556,7 +600,10 @@ export async function handleEdit(interaction: ChatInputCommandInteraction): Prom
     }
   }
 
-  // Re-render the RSVP post so it reflects the new details.
+  // Re-render the RSVP post so it reflects the new details. When flyer fields
+  // changed, the old flyer attachment is dropped (`attachments: []`) and the new
+  // one attached, so the post never shows a flyer with stale details.
+  const flyerUpdate = flyerChanged ? { attachments: [], files: flyer ? [flyerAttachment(flyer)] : [] } : {};
   if (gn.messageId && gn.channelId && displayChanged) {
     try {
       const postChannel = await interaction.client.channels.fetch(gn.channelId);
@@ -568,22 +615,141 @@ export async function handleEdit(interaction: ChatInputCommandInteraction): Prom
             content: buildForumPostContent(gn),
             embeds: [buildGameNightEmbed(gn, {})],
             allowedMentions: FORUM_POST_ALLOWED_MENTIONS,
+            ...flyerUpdate,
           });
           await thread.setName(`${title} · ${date} · ${time}`.slice(0, 100));
         }
       } else {
         const msg = await (postChannel as TextChannel).messages.fetch(gn.messageId);
-        await msg.edit({ embeds: [buildGameNightEmbed(gn, {})] });
+        await msg.edit({ embeds: [buildGameNightEmbed(gn, {})], ...flyerUpdate });
       }
     } catch (err) {
       console.warn(`Could not update RSVP post for game night ${id}:`, err);
     }
   }
 
+  const facebookNote = await applyFacebookEdit(gn, config, {
+    facebookOption,
+    displayChanged,
+    flyerChanged,
+    flyer,
+  });
+
   await upsertGameNight(gn);
   await updateAnnouncementPin(interaction.client, gn.guildId).catch(() => null);
 
-  await interaction.editReply(`Event \`${id}\` updated.`);
+  await interaction.editReply(`Event \`${id}\` updated.${facebookNote}`);
+}
+
+interface FacebookEditInput {
+  facebookOption: boolean | null;
+  displayChanged: boolean;
+  // Something printed on the flyer changed (see flyerFieldsChanged).
+  flyerChanged: boolean;
+  // The re-rendered flyer, or null if flyers are off / rendering failed.
+  flyer: Buffer | null;
+}
+
+// /host event edit's Facebook handling: `facebook:true` publishes an event that
+// isn't on Facebook yet (or refreshes one that is), `facebook:false` deletes the
+// post, and leaving it blank keeps an existing post in sync with whatever else
+// changed. A flyer photo post whose printed details changed is replaced rather
+// than edited, since its image can't be swapped. Mutates `gn`'s Facebook fields
+// — the caller persists them — and returns a line to append to the host's
+// confirmation ('' when nothing happened).
+async function applyFacebookEdit(gn: GameNight, config: GuildConfig, input: FacebookEditInput): Promise<string> {
+  const { facebookOption, displayChanged, flyerChanged, flyer } = input;
+
+  if (facebookOption === false) {
+    if (!isPostedToFacebook(gn)) return "\nThis event wasn't posted to Facebook, so there was nothing to remove.";
+    const result = await removeGameNightFromFacebook(gn);
+    if (result.status === 'failed') return `\n⚠️ Couldn't remove the Facebook post: ${result.reason}.`;
+    clearFacebookPost(gn);
+    return '\nRemoved the Facebook post.';
+  }
+
+  if (facebookOption === true && !isPostedToFacebook(gn)) {
+    const result = await publishGameNightToFacebook(gn, config, flyer);
+    if (result.status === 'failed') return `\n⚠️ Couldn't post to Facebook: ${result.reason}.`;
+    recordFacebookPost(gn, result);
+    return (
+      (result.hasFlyer ? '\nPosted to Facebook with the flyer.' : '\nPosted to Facebook.') +
+      facebookEventLinkLine(gn, config.discordInviteUrl)
+    );
+  }
+
+  if (isPostedToFacebook(gn) && gn.facebookPostHasFlyer && flyerChanged) {
+    const result = await replaceGameNightOnFacebook(gn, config, flyer);
+    if (result.status === 'failed') return `\n⚠️ Couldn't replace the Facebook post with the updated flyer: ${result.reason}.`;
+    if (result.status === 'not-posted') return '';
+    recordFacebookPost(gn, result);
+    const replaced = result.hasFlyer
+      ? '\nReplaced the Facebook post with the updated flyer (a photo can\'t be edited) — likes and comments on the old post don\'t carry over.'
+      : '\nReplaced the Facebook flyer post with a text post (the flyer couldn\'t be generated) — likes and comments on the old post don\'t carry over.';
+    const oldPostNote = result.oldPostRemoved ? '' : "\n⚠️ The old post couldn't be deleted — remove it on Facebook by hand.";
+    return `${replaced}${oldPostNote}${FACEBOOK_EVENT_EDIT_REMINDER}`;
+  }
+
+  if (isPostedToFacebook(gn) && (displayChanged || facebookOption === true)) {
+    const result = await syncGameNightToFacebook(gn, config);
+    if (result.status === 'failed') return `\n⚠️ Couldn't update the Facebook post: ${result.reason}.`;
+    return `\nFacebook post updated.${displayChanged ? FACEBOOK_EVENT_EDIT_REMINDER : ''}`;
+  }
+
+  return '';
+}
+
+function recordFacebookPost(
+  gn: GameNight,
+  post: { postId: string; pageId: string; hasFlyer: boolean; photoId?: string },
+): void {
+  gn.facebookPostId = post.postId;
+  gn.facebookPageId = post.pageId;
+  gn.facebookPostHasFlyer = post.hasFlyer;
+  if (post.photoId) gn.facebookPhotoId = post.photoId;
+  else delete gn.facebookPhotoId;
+}
+
+function clearFacebookPost(gn: GameNight): void {
+  delete gn.facebookPostId;
+  delete gn.facebookPageId;
+  delete gn.facebookPostHasFlyer;
+  delete gn.facebookPhotoId;
+}
+
+// /host event facebook-event id:<id> — re-shows the "Create a matching Facebook
+// Event" link (it's first shown in the ephemeral reply when the event is posted
+// to Facebook, which a host may have dismissed).
+export async function handleFacebookEventLink(interaction: ChatInputCommandInteraction): Promise<void> {
+  if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageEvents)) {
+    await interaction.reply({ content: 'Only hosts can do this.', flags: MessageFlags.Ephemeral });
+    return;
+  }
+  const id = interaction.options.getString('id', true);
+  const gn = await findGameNight(id);
+  if (!gn) {
+    await interaction.reply({ content: `No event found with ID \`${id}\`.`, flags: MessageFlags.Ephemeral });
+    return;
+  }
+  if (gn.cancelled || gn.archived) {
+    await interaction.reply({
+      content: `That event is already ${gn.cancelled ? 'cancelled' : 'over'}.`,
+      flags: MessageFlags.Ephemeral,
+    });
+    return;
+  }
+  if (!isPostedToFacebook(gn)) {
+    await interaction.reply({
+      content: `This event isn't on Facebook yet — post it first with \`/host event edit id:${id} facebook:true\`, which also gives you this link.`,
+      flags: MessageFlags.Ephemeral,
+    });
+    return;
+  }
+  const config = await getGuildConfig(gn.guildId);
+  await interaction.reply({
+    content: `**${gn.title ?? 'Game Night'}**${facebookEventLinkLine(gn, config.discordInviteUrl)}`,
+    flags: MessageFlags.Ephemeral,
+  });
 }
 
 // Guild-wide `openEventChannels` (see handleConfig below) only sets the default for *new*

@@ -20,6 +20,8 @@ import {
 } from './library';
 import { findGameNamesByPartial, loadLibraryForGuild } from '../utils/libraryStorage';
 import { handleAutoSyncConfig } from './autoSyncConfig';
+import { handleFacebookConfig, handleFacebookTest } from './facebookConfig';
+import { handleFlyerConfig, handleFlyerPreview } from './flyerConfig';
 import {
   handleAdd as handleTagAdd,
   handleRemove as handleTagRemove,
@@ -529,7 +531,13 @@ export const data = new SlashCommandBuilder()
           .addBooleanOption((opt) =>
             opt
               .setName('cleanup_old_posts')
-              .setDescription('Delete the previous cycle\'s hints/reveal when a new one starts (default: off)')
+              .setDescription('Delete the previous cycle\'s posts when a new one starts; Facebook keeps its reveal (default: off)')
+              .setRequired(false),
+          )
+          .addBooleanOption((opt) =>
+            opt
+              .setName('facebook')
+              .setDescription('Also run a separate challenge (different game) on the Facebook Page (default: off)')
               .setRequired(false),
           );
         const scheduleFields: [string, string, string][] = [
@@ -566,6 +574,91 @@ export const data = new SlashCommandBuilder()
               .setDescription('Must be true — a safety check against an accidental reset')
               .setRequired(true),
           ),
+      ),
+  )
+  // ── facebook group ────────────────────────────────────────────────────────────
+  .addSubcommandGroup((group) =>
+    group
+      .setName('facebook')
+      .setDescription('Mirror events to a Facebook Page')
+      .addSubcommand((sub) =>
+        sub
+          .setName('config')
+          .setDescription('Connect a Facebook Page and choose how events are posted there')
+          .addStringOption((opt) =>
+            opt
+              .setName('page_id')
+              .setDescription('Numeric Facebook Page ID (Page → About → Page transparency), or "none" to disconnect')
+              .setRequired(false),
+          )
+          .addBooleanOption((opt) =>
+            opt
+              .setName('post_by_default')
+              .setDescription('Post new events to Facebook unless the host says otherwise (default: off)')
+              .setRequired(false),
+          )
+          .addStringOption((opt) =>
+            opt
+              .setName('discord_invite')
+              .setDescription('Invite link added to Facebook posts so people can join to RSVP, or "none"')
+              .setRequired(false),
+          ),
+      )
+      .addSubcommand((sub) =>
+        sub.setName('test').setDescription('Check the bot can reach the configured Facebook Page (posts nothing)'),
+      ),
+  )
+  // ── flyer group ───────────────────────────────────────────────────────────────
+  .addSubcommandGroup((group) =>
+    group
+      .setName('flyer')
+      .setDescription('Auto-generated event flyers')
+      .addSubcommand((sub) =>
+        sub
+          .setName('config')
+          .setDescription('Turn event flyers on/off and set their logo and colours')
+          .addBooleanOption((opt) =>
+            opt
+              .setName('enabled')
+              .setDescription('Generate a flyer for each new event, on Discord and Facebook (default: off)')
+              .setRequired(false),
+          )
+          .addAttachmentOption((opt) =>
+            opt
+              .setName('logo')
+              .setDescription('Logo shown at the top (PNG/JPEG, max 4 MB — transparent PNG looks best)')
+              .setRequired(false),
+          )
+          .addBooleanOption((opt) =>
+            opt.setName('remove_logo').setDescription('Remove the uploaded logo').setRequired(false),
+          )
+          .addStringOption((opt) =>
+            opt
+              .setName('presenter_name')
+              .setDescription('Name in the "<name> presents" line (max 32), or "default" for the server name')
+              .setRequired(false),
+          )
+          .addStringOption((opt) =>
+            opt
+              .setName('background_color')
+              .setDescription('Background colour as hex, e.g. #5b9aa6, or "default"')
+              .setRequired(false),
+          )
+          .addStringOption((opt) =>
+            opt
+              .setName('accent_color')
+              .setDescription('Heading colour as hex, e.g. #e8d5b5, or "default"')
+              .setRequired(false),
+          )
+          .addStringOption((opt) =>
+            opt
+              .setName('text_color')
+              .setDescription('Body text colour as hex, e.g. #1d2a2f, or "default"')
+              .setRequired(false),
+          ),
+      )
+      .addSubcommand((sub) =>
+        sub.setName('preview').setDescription('Preview the flyer for your next event (or a sample) — posts nothing'),
       ),
   );
 
@@ -624,6 +717,12 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
   } else if (group === 'challenge') {
     if (sub === 'config') await handleChallengeConfig(interaction);
     else if (sub === 'reset-scores') await handleChallengeResetScores(interaction);
+  } else if (group === 'facebook') {
+    if (sub === 'config') await handleFacebookConfig(interaction);
+    else if (sub === 'test') await handleFacebookTest(interaction);
+  } else if (group === 'flyer') {
+    if (sub === 'config') await handleFlyerConfig(interaction);
+    else if (sub === 'preview') await handleFlyerPreview(interaction);
   }
 }
 

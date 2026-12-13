@@ -45,6 +45,20 @@ export interface GameNight {
   // Greeter role (see src/utils/greeters.ts) — up to 2 user IDs, set via
   // `/host event greeters` and rotated by the host each event.
   greeters?: string[];
+  // Facebook Page post mirroring this event (see src/social/facebookPublisher.ts).
+  // Both are set together when the event is published and cleared together when
+  // it's removed. The page ID is captured per event so later edits/cancellation
+  // still reach the page the post actually lives on, even if the guild's
+  // configured page changes afterwards.
+  facebookPostId?: string;
+  facebookPageId?: string;
+  // True when the Facebook post is a flyer photo rather than a text post. A
+  // photo's image can't be swapped, so edits to details printed on the flyer
+  // replace the post instead of editing it (see applyFacebookEdit in gamenight.ts).
+  facebookPostHasFlyer?: boolean;
+  // The flyer photo behind a flyer post — reused as the cover image when the
+  // host creates a matching Facebook Event (see src/social/facebookEventLink.ts).
+  facebookPhotoId?: string;
 }
 
 export async function loadGameNights(): Promise<GameNight[]> {

@@ -156,6 +156,38 @@ export interface GuildConfig {
   // read it via bggAutoSyncDaysFor() so those servers get the default rather than
   // an undefined that would silently disable the feature.
   bggAutoSyncDays?: number;
+  // Facebook Page that events are mirrored to (see src/social/facebookPublisher.ts),
+  // set via /admin facebook config. Distinct from facebookGroupUrl above, which is
+  // just a link shown in the welcome message. Only the numeric Page ID lives here —
+  // the Page access token is a secret and comes from the FACEBOOK_PAGE_TOKEN_<pageId>
+  // env var. Optional (unset = not connected) since older guild records lack it.
+  facebookPageId?: string;
+  // What /host event create's `facebook` option defaults to when the host leaves it
+  // blank. Off unless an admin opts in, since posts are public outside Discord.
+  facebookPostByDefault?: boolean;
+  // Invite link appended to every Facebook post so people seeing it there can join
+  // the server to RSVP. Unset = the post just omits that line.
+  discordInviteUrl?: string;
+  // Auto-generated event flyer (see src/flyer/), attached to the Discord RSVP post
+  // and used as the Facebook photo. Off by default — it adds an image to every
+  // new event post, which existing servers didn't ask for. Set via /admin flyer config.
+  flyerEnabled?: boolean;
+  // Storage key of the guild's uploaded flyer logo (see src/flyer/eventFlyer.ts).
+  // Unset = the flyer has no logo, so no server ever shows another's branding.
+  flyerLogoFile?: string;
+  // A second, anonymous "Guess the Board Game" challenge on the guild's
+  // Facebook Page (see src/social/facebookChallenge.ts), with its own game but
+  // the same schedule as the Discord one (challengeClue*/challengeReveal*
+  // above). Needs facebookPageId + its token. Off by default; set via
+  // /admin challenge config facebook:true.
+  facebookChallengeEnabled?: boolean;
+  // Name in the flyer's "<name> presents" line. Unset = the Discord server's
+  // name, which isn't always how a group presents itself publicly.
+  flyerPresenterName?: string;
+  // Flyer colours as #rrggbb; unset ones fall back to DEFAULT_FLYER_THEME.
+  flyerBackgroundColor?: string;
+  flyerAccentColor?: string;
+  flyerTextColor?: string;
 }
 
 // On by default: a member who linked BGG and imported once expects their library to

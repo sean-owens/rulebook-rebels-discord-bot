@@ -22,6 +22,11 @@ export interface BGGGame {
   maxPlaytime: number;
   weight: number | null;
   thumbnail: string | null;
+  // Full-size box art (BGG's <image>), only set on live lookups — the small
+  // `thumbnail` is fine for Discord embeds but too low-res for a full card
+  // (see the Facebook challenge's reveal card). Optional so cached/partial
+  // records built elsewhere don't need it.
+  image?: string | null;
   expansions: BGGExpansion[];
   parentGame?: BGGExpansion;
   // Combined categories+mechanics through BGG_TO_TAG's curated vocabulary —
@@ -525,11 +530,8 @@ function parseBGGItem(item: any, id: string): Omit<BGGGame, 'howToPlayUrl'> {
     minPlaytime: Number(item.minplaytime?.['@_value'] ?? 30),
     maxPlaytime: Number(item.maxplaytime?.['@_value'] ?? 60),
     weight,
-    thumbnail: item.thumbnail
-      ? String(item.thumbnail).startsWith('//')
-        ? `https:${item.thumbnail}`
-        : String(item.thumbnail)
-      : null,
+    thumbnail: absoluteImageUrl(item.thumbnail),
+    image: absoluteImageUrl(item.image),
     expansions,
     parentGame,
     tags,
@@ -539,6 +541,13 @@ function parseBGGItem(item: any, id: string): Omit<BGGGame, 'howToPlayUrl'> {
     designers,
     publishers,
   };
+}
+
+// BGG's XML gives image URLs protocol-relative ("//cf.geekdo-images.com/...").
+function absoluteImageUrl(raw: unknown): string | null {
+  if (!raw) return null;
+  const url = String(raw);
+  return url.startsWith('//') ? `https:${url}` : url;
 }
 
 async function fetchHowToPlayUrl(id: string, name: string): Promise<string | null> {

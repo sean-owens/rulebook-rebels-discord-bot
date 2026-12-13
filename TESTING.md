@@ -45,7 +45,7 @@ Everything in this group (Parts 1–4, 6) can be completed solo by one tester ho
 
 ## 1.1 `/help`
 
-**What it does:** Displays an ephemeral embed listing all available commands. Shows a Host section to members with Manage Events permission. Shows an Admin section to members with Manage Guild permission.
+**What it does:** Displays an ephemeral embed listing all available commands. Shows a Host section to members with Manage Events permission. Members with Manage Guild permission also get the Admin commands in a second ephemeral message, because Discord caps the text of all embeds in one message at 6000 characters.
 
 - [ ] 👑 Run `/help` as a regular member — confirm only user-facing command sections appear (`/event`, `/game`, `/library`, `/myroles`, `/bgg`, `/marketplace`, `/room`) with **no Host or Admin section**
 - [ ] Confirm `/game cancel` description says "Remove your own game suggestion"
@@ -1598,7 +1598,7 @@ No permission differences from a regular member (see 1.7o for the full checklist
 
 ### 2.8a `/host event create`
 
-**What it does:** Creates a Discord scheduled event, a text channel, and posts an RSVP embed in the configured announcements channel. If the announcements channel is a **Forum Channel**, the event becomes a forum thread instead of a plain message, tagged "Upcoming" (see 3.9a for eager tag creation). The thread's text carries a short summary under the @everyone ping — the date/time, location, and (shortened) description — because forum cards only preview a post's text, not its embed; without it the card is a large empty box.
+**What it does:** Creates a Discord scheduled event, a text channel, and posts an RSVP embed in the configured announcements channel. If the announcements channel is a **Forum Channel**, the event becomes a forum thread instead of a plain message, tagged "Upcoming" (see 3.9a for eager tag creation). The thread's text carries a short summary under the @everyone ping — the date/time, location, and (shortened) description — because forum cards only preview a post's text, not its embed; without it the card is a large empty box. If event flyers are on (3.9w), a generated flyer image is attached to the RSVP post, and used as the Facebook photo when the event is posted there.
 
 - [ ] Create an event with required fields only: `/host event create title:Board Game Bash date:August 22 time:7pm` — confirm:
   - Discord scheduled event is created, named `Board Game Bash — <full date>`
@@ -1616,9 +1616,25 @@ No permission differences from a regular member (see 1.7o for the full checklist
 - [ ] Confirm time formats work: `7pm`, `7:00 PM`, `19:00`
 - [ ] Attempt to create an event with a date/time already in the past — confirm the bot handles it gracefully (rejects with a clear error, or accepts per design) rather than silently creating a broken past event
 
+#### Facebook mirroring (requires a connected Page — see 3.9u)
+- [ ] With `post_by_default` off, create an event with `facebook:true` and all fields filled in — confirm the reply says "Also posted to Facebook", and the Page has a new post showing the 🎲 title, 📅 date, 🕖 time, 📍 location, description, 🔗 link, and "💬 RSVP and see the game lineup on our Discord: <invite>" (if an invite is configured) — and **no** member names
+- [ ] In that same reply, confirm a "📅 Create a matching Facebook Event" link appears, and that it opens the pre-filled form described in 2.8k
+- [ ] Create an event without `facebook` while `post_by_default` is off — confirm nothing is posted to Facebook and the reply has no Facebook line
+- [ ] Set `post_by_default:true` (3.9u) and create an event without `facebook` — confirm it posts to Facebook; then create one with `facebook:false` — confirm it does not
+- [ ] Create a Facebook-posted event whose description mentions a member (`@someone`) and uses `**bold**` — confirm the Facebook post shows the text without the mention or the asterisks
+- [ ] Disconnect the Page (`/admin facebook config page_id:none`) and create an event with `facebook:true` — confirm the Discord event is still created normally and the reply warns "Couldn't post to Facebook: Facebook isn't connected on this server — … `/admin facebook config`"
+- [ ] With the Page connected but its token env var removed or invalid, create an event with `facebook:true` — confirm the Discord event is still created, and the reply warns with the reason and suggests retrying with `/host event edit id:<id> facebook:true`
+
+#### Event flyers (requires flyers turned on — see 3.9w)
+- [ ] With flyers on, create an event — confirm the RSVP post (text channel or forum thread) has a flyer image attached showing the logo (if set), "<server name> presents", the title, weekday + date, "Located at" + location, the time range, the description, and QR codes for Discord and/or Facebook (only the ones configured in 3.9u)
+- [ ] Scan both QR codes with a phone — confirm the Discord one opens the configured invite and the Facebook one opens the Page
+- [ ] With flyers on, create an event with `facebook:true` — confirm the reply ends with "Also posted to Facebook with the flyer", and the Facebook post is a photo of the same flyer with the usual event text as its caption
+- [ ] With flyers on, create an event with a very long title, location, and description — confirm the flyer text shrinks/ends with "…" and never overlaps the QR codes
+- [ ] With flyers off, create an event — confirm no image is attached and any Facebook post is text-only (unchanged behaviour)
+
 ### 2.8b `/host event edit`
 
-**What it does:** Updates an existing game night in place — title, date, time, end_time, location, link, and description are all editable — without cancelling and recreating it. The Discord scheduled event, event channel name/topic, and RSVP embed are all kept in sync.
+**What it does:** Updates an existing game night in place — title, date, time, end_time, location, link, and description are all editable — without cancelling and recreating it. The Discord scheduled event, event channel name/topic, and RSVP embed are all kept in sync, as is the event's Facebook post if it has one. `facebook:true` posts the event to the server's Facebook Page (or refreshes an existing post), and `facebook:false` deletes that post.
 
 **Prerequisites:** an event must already exist (created via 2.8a) — grab its ID from the RSVP embed footer or the event channel's topic.
 
@@ -1633,15 +1649,34 @@ No permission differences from a regular member (see 1.7o for the full checklist
 - [ ] Attempt to edit an archived event — confirm "already concluded and cannot be edited" error
 - [ ] Attempt to parse an invalid date/time — confirm a clear parse error, matching `/host event create`'s error style
 
+#### Facebook mirroring (requires a connected Page — see 3.9u)
+- [ ] On an event that was posted to Facebook, run `/host event edit id:<event-id> location:New Venue` — confirm the reply says "Facebook post updated", followed by the reminder to update any Facebook Event by hand, and that the existing Facebook post's 📍 line changes in place (no second post)
+- [ ] On an event that was **not** posted to Facebook, run `/host event edit id:<event-id> location:New Venue` — confirm nothing happens on Facebook and the reply has no Facebook line
+- [ ] On an event that was not posted to Facebook, run `/host event edit id:<event-id> facebook:true` with no other options — confirm it's accepted (no "Provide at least one field" error), the reply ends with "Posted to Facebook", and the post appears on the Page
+- [ ] Run `/host event edit id:<event-id> facebook:true` again on that same event — confirm the existing post is refreshed, not duplicated
+- [ ] Run `/host event edit id:<event-id> facebook:false` — confirm the reply ends with "Removed the Facebook post", the post is gone from the Page, and a later `location:` edit no longer touches Facebook
+- [ ] Run `/host event edit id:<event-id> facebook:false` on an event that was never posted — confirm "nothing to remove"
+- [ ] Post an event, delete its post by hand on Facebook, then run `/host event edit id:<event-id> facebook:false` — confirm it still reports "Removed the Facebook post" rather than an error
+
+#### Event flyers (requires flyers turned on — see 3.9w)
+- [ ] On an event with a flyer, edit `location:` (or title, date, time, end_time, description) — confirm the RSVP post's flyer image is replaced with one showing the new details (no second image left behind)
+- [ ] On an event with a flyer, edit only `link:` — confirm the RSVP post's flyer image is left as-is
+- [ ] On an event whose Facebook post is a flyer photo, edit `location:` — confirm a **new** Facebook photo post with the updated flyer appears, the old post is deleted, and the reply says "Replaced the Facebook post with the updated flyer … likes and comments on the old post don't carry over"
+- [ ] On an event whose Facebook post is a flyer photo, edit only `link:` — confirm the existing Facebook post's caption updates in place (same post, likes/comments kept)
+- [ ] On an event that was posted to Facebook as text before flyers were turned on, edit `location:` — confirm the text post is edited in place, not replaced
+- [ ] Cancel an event whose Facebook post is a flyer photo — confirm the photo post's caption changes to start with "❌ CANCELLED" (the image itself stays)
+
 ### 2.8c `/host event cancel`
 
-**What it does:** Cancels a game night, deletes the Discord scheduled event, removes the RSVP embed, and cleans up the event channel. If the RSVP was a forum thread, it's tagged "Cancelled" and locked/archived instead of deleted.
+**What it does:** Cancels a game night, deletes the Discord scheduled event, removes the RSVP embed, and cleans up the event channel. If the RSVP was a forum thread, it's tagged "Cancelled" and locked/archived instead of deleted. If the event was posted to Facebook, that post is edited to say CANCELLED rather than deleted, so people who saw it there find out.
 
 - [ ] Cancel an event as the creator: `/host event cancel id:<event-id>` — confirm event is removed
 - [ ] Cancel an event as a host (non-creator) — confirm it works
 - [ ] With a forum announcements channel, cancel an event — confirm the forum thread is tagged "Cancelled", gets a "this event has been cancelled" message, and is locked/archived
 - [ ] Attempt to cancel with an invalid ID — confirm "No event found" error
 - [ ] Attempt to cancel an already-cancelled event — confirm "already cancelled" error
+- [ ] Cancel an event that was posted to Facebook (3.9u) — confirm the Facebook post is edited (not deleted) to start with "❌ CANCELLED — this event is no longer happening." and no longer includes the "RSVP … on our Discord" line
+- [ ] Cancel a Facebook-posted event from Discord's own event UI (Cancel Event on the scheduled event) instead of the command — confirm the Facebook post is marked CANCELLED the same way
 
 ### 2.8d `/host event archive`
 
@@ -1733,6 +1768,24 @@ No permission differences from a regular member (see 1.7o for the full checklist
 - [ ] Run outside an event channel (e.g. a general channel or a private room) — confirm "Run this inside an active event channel" and nothing is posted
 - [ ] Run in an archived or cancelled event's channel — confirm the same "active event channel" message
 - [ ] 👑 Attempt as a regular member (no Manage Events) — confirm the command isn't available / is refused ("Only hosts and admins can repost event lists")
+
+### 2.8k `/host event facebook-event`
+
+**What it does:** Shows a link to Facebook's "Create event" form, pre-filled from a game night that's already been posted to Facebook. Facebook doesn't let bots create Events, so the host opens the link, adds the location, and taps Create. The same link is shown automatically in the reply whenever an event is posted to Facebook; this command shows it again later. Facebook doesn't document the link's parameters, so they could stop working; if they do, the form just opens emptier.
+
+**Prerequisites:** an event posted to Facebook (2.8a with `facebook:true`). Be acting as the RuleBook Rebels Page on Facebook when opening the link, so the Page is the event host.
+
+- [ ] Run `/host event facebook-event id:<id>` for a Facebook-posted event with a flyer. Click the link and confirm the Create event form shows:
+  - the event name;
+  - the correct start date/time (not 12:00 AM);
+  - the details box with the date/time, "Location: …", the description, and the Discord invite, with no "�" marks;
+  - the flyer as the cover photo;
+  - "Your original post will be tagged with this event".
+  Facebook can't pre-fill the location or the end time. Confirm "In person or virtual" and the location are empty, and the end time is Facebook's default of start + 3 hours. Confirm the bot's reply tells the host to choose "In person", add the location, and set the exact end time, e.g. "set it to 5:00 PM". Do those, tap Create, and confirm the Facebook Event appears on the Page **attached to the bot's flyer post**: one post with its linked event, not a post plus a separate, duplicate-looking event. (Regression: before the link added `dialog_entry_point=page_intercept_notif`, the form said "Your original post will be tagged" but the event came out separate.)
+- [ ] Do the same for an event posted **without** a flyer — confirm the reply says "time and details" (no mention of a flyer) and the form has no cover photo
+- [ ] Run it for an event that isn't on Facebook — confirm "isn't on Facebook yet" with the `/host event edit id:<id> facebook:true` hint
+- [ ] Run it for a cancelled event — confirm "already cancelled"
+- [ ] Run it with an invalid ID — confirm "No event found"
 
 ## 2.9 `/room` — Private Rooms
 
@@ -1845,9 +1898,10 @@ Admins retain full Regular Member and Host access, so this part fully repeats Pa
 
 ## 3.1 `/help`
 
-**What it does:** Displays an ephemeral embed listing all available commands, tier-filtered to the invoking user's permissions.
+**What it does:** Displays an ephemeral embed listing all available commands, tier-filtered to the invoking user's permissions. For admins, the Admin commands follow in a second ephemeral message titled "Admin commands", because the full list is over Discord's 6000-character limit for one message.
 
-- [ ] Run `/help` as an admin — confirm all three sections appear: user commands, **🎪 /host**, and **🔧 /admin**, now split across **🔧 /admin — Server & library configuration** and **🔧 /admin — Welcome, marketplace & rooms** (regression check: this used to be one field that silently exceeded Discord's 1024-character field limit and made `/help` fail with no response at all for every admin)
+- [ ] Run `/help` as an admin — confirm **two** ephemeral messages appear: the first with the user commands and **🎪 /host**, the second titled "Admin commands" with **🔧 /admin — Server & library configuration**, **🔧 /admin — Welcome, marketplace, Facebook & flyers**, and **🔧 /admin — Rooms, challenge & usage**. Regression check: the admin list once exceeded Discord's 1024-character field limit, and later its 6000-character per-message limit. Both made `/help` fail with no response at all for every admin.
+- [ ] Confirm the "Admin commands" message lists `/admin facebook config`/`test` and `/admin flyer config`/`preview`
 - [ ] Confirm `/game cancel` description says "Remove your own game suggestion"
 - [ ] Confirm `/library clear` description says "Remove all your own games at once"
 - [ ] Confirm the response is ephemeral
@@ -2427,7 +2481,7 @@ No permission differences from a regular member (see 1.3e2 for the full checklis
 
 ### 3.8a `/host event create`
 
-**What it does:** Creates a Discord scheduled event, a text channel, and posts an RSVP embed in the configured announcements channel. If the announcements channel is a **Forum Channel**, the event becomes a forum thread instead of a plain message, tagged "Upcoming" (see 3.9a for eager tag creation). The thread's text carries a short summary under the @everyone ping — the date/time, location, and (shortened) description — because forum cards only preview a post's text, not its embed; without it the card is a large empty box.
+**What it does:** Creates a Discord scheduled event, a text channel, and posts an RSVP embed in the configured announcements channel. If the announcements channel is a **Forum Channel**, the event becomes a forum thread instead of a plain message, tagged "Upcoming" (see 3.9a for eager tag creation). The thread's text carries a short summary under the @everyone ping — the date/time, location, and (shortened) description — because forum cards only preview a post's text, not its embed; without it the card is a large empty box. If event flyers are on (3.9w), a generated flyer image is attached to the RSVP post, and used as the Facebook photo when the event is posted there.
 
 - [ ] Create an event with required fields only: `/host event create title:Board Game Bash date:August 22 time:7pm` — confirm:
   - Discord scheduled event is created, named `Board Game Bash — <full date>`
@@ -2445,9 +2499,25 @@ No permission differences from a regular member (see 1.3e2 for the full checklis
 - [ ] Confirm time formats work: `7pm`, `7:00 PM`, `19:00`
 - [ ] Attempt to create an event with a date/time already in the past — confirm the bot handles it gracefully (rejects with a clear error, or accepts per design) rather than silently creating a broken past event
 
+#### Facebook mirroring (requires a connected Page — see 3.9u)
+- [ ] With `post_by_default` off, create an event with `facebook:true` and all fields filled in — confirm the reply says "Also posted to Facebook", and the Page has a new post showing the 🎲 title, 📅 date, 🕖 time, 📍 location, description, 🔗 link, and "💬 RSVP and see the game lineup on our Discord: <invite>" (if an invite is configured) — and **no** member names
+- [ ] In that same reply, confirm a "📅 Create a matching Facebook Event" link appears, and that it opens the pre-filled form described in 2.8k
+- [ ] Create an event without `facebook` while `post_by_default` is off — confirm nothing is posted to Facebook and the reply has no Facebook line
+- [ ] Set `post_by_default:true` (3.9u) and create an event without `facebook` — confirm it posts to Facebook; then create one with `facebook:false` — confirm it does not
+- [ ] Create a Facebook-posted event whose description mentions a member (`@someone`) and uses `**bold**` — confirm the Facebook post shows the text without the mention or the asterisks
+- [ ] Disconnect the Page (`/admin facebook config page_id:none`) and create an event with `facebook:true` — confirm the Discord event is still created normally and the reply warns "Couldn't post to Facebook: Facebook isn't connected on this server — … `/admin facebook config`"
+- [ ] With the Page connected but its token env var removed or invalid, create an event with `facebook:true` — confirm the Discord event is still created, and the reply warns with the reason and suggests retrying with `/host event edit id:<id> facebook:true`
+
+#### Event flyers (requires flyers turned on — see 3.9w)
+- [ ] With flyers on, create an event — confirm the RSVP post (text channel or forum thread) has a flyer image attached showing the logo (if set), "<server name> presents", the title, weekday + date, "Located at" + location, the time range, the description, and QR codes for Discord and/or Facebook (only the ones configured in 3.9u)
+- [ ] Scan both QR codes with a phone — confirm the Discord one opens the configured invite and the Facebook one opens the Page
+- [ ] With flyers on, create an event with `facebook:true` — confirm the reply ends with "Also posted to Facebook with the flyer", and the Facebook post is a photo of the same flyer with the usual event text as its caption
+- [ ] With flyers on, create an event with a very long title, location, and description — confirm the flyer text shrinks/ends with "…" and never overlaps the QR codes
+- [ ] With flyers off, create an event — confirm no image is attached and any Facebook post is text-only (unchanged behaviour)
+
 ### 3.8b `/host event edit`
 
-**What it does:** Updates an existing game night in place — title, date, time, end_time, location, link, and description are all editable — without cancelling and recreating it. The Discord scheduled event, event channel name/topic, and RSVP embed are all kept in sync.
+**What it does:** Updates an existing game night in place — title, date, time, end_time, location, link, and description are all editable — without cancelling and recreating it. The Discord scheduled event, event channel name/topic, and RSVP embed are all kept in sync, as is the event's Facebook post if it has one. `facebook:true` posts the event to the server's Facebook Page (or refreshes an existing post), and `facebook:false` deletes that post.
 
 **Prerequisites:** an event must already exist (created via 3.8a) — grab its ID from the RSVP embed footer or the event channel's topic.
 
@@ -2462,15 +2532,34 @@ No permission differences from a regular member (see 1.3e2 for the full checklis
 - [ ] Attempt to edit an archived event — confirm "already concluded and cannot be edited" error
 - [ ] Attempt to parse an invalid date/time — confirm a clear parse error, matching `/host event create`'s error style
 
+#### Facebook mirroring (requires a connected Page — see 3.9u)
+- [ ] On an event that was posted to Facebook, run `/host event edit id:<event-id> location:New Venue` — confirm the reply says "Facebook post updated", followed by the reminder to update any Facebook Event by hand, and that the existing Facebook post's 📍 line changes in place (no second post)
+- [ ] On an event that was **not** posted to Facebook, run `/host event edit id:<event-id> location:New Venue` — confirm nothing happens on Facebook and the reply has no Facebook line
+- [ ] On an event that was not posted to Facebook, run `/host event edit id:<event-id> facebook:true` with no other options — confirm it's accepted (no "Provide at least one field" error), the reply ends with "Posted to Facebook", and the post appears on the Page
+- [ ] Run `/host event edit id:<event-id> facebook:true` again on that same event — confirm the existing post is refreshed, not duplicated
+- [ ] Run `/host event edit id:<event-id> facebook:false` — confirm the reply ends with "Removed the Facebook post", the post is gone from the Page, and a later `location:` edit no longer touches Facebook
+- [ ] Run `/host event edit id:<event-id> facebook:false` on an event that was never posted — confirm "nothing to remove"
+- [ ] Post an event, delete its post by hand on Facebook, then run `/host event edit id:<event-id> facebook:false` — confirm it still reports "Removed the Facebook post" rather than an error
+
+#### Event flyers (requires flyers turned on — see 3.9w)
+- [ ] On an event with a flyer, edit `location:` (or title, date, time, end_time, description) — confirm the RSVP post's flyer image is replaced with one showing the new details (no second image left behind)
+- [ ] On an event with a flyer, edit only `link:` — confirm the RSVP post's flyer image is left as-is
+- [ ] On an event whose Facebook post is a flyer photo, edit `location:` — confirm a **new** Facebook photo post with the updated flyer appears, the old post is deleted, and the reply says "Replaced the Facebook post with the updated flyer … likes and comments on the old post don't carry over"
+- [ ] On an event whose Facebook post is a flyer photo, edit only `link:` — confirm the existing Facebook post's caption updates in place (same post, likes/comments kept)
+- [ ] On an event that was posted to Facebook as text before flyers were turned on, edit `location:` — confirm the text post is edited in place, not replaced
+- [ ] Cancel an event whose Facebook post is a flyer photo — confirm the photo post's caption changes to start with "❌ CANCELLED" (the image itself stays)
+
 ### 3.8c `/host event cancel`
 
-**What it does:** Cancels a game night, deletes the Discord scheduled event, removes the RSVP embed, and cleans up the event channel. If the RSVP was a forum thread, it's tagged "Cancelled" and locked/archived instead of deleted.
+**What it does:** Cancels a game night, deletes the Discord scheduled event, removes the RSVP embed, and cleans up the event channel. If the RSVP was a forum thread, it's tagged "Cancelled" and locked/archived instead of deleted. If the event was posted to Facebook, that post is edited to say CANCELLED rather than deleted, so people who saw it there find out.
 
 - [ ] Cancel an event as the creator: `/host event cancel id:<event-id>` — confirm event is removed
 - [ ] Cancel an event created by someone else — confirm it works (Admin can cancel any event)
 - [ ] With a forum announcements channel, cancel an event — confirm the forum thread is tagged "Cancelled", gets a "this event has been cancelled" message, and is locked/archived
 - [ ] Attempt to cancel with an invalid ID — confirm "No event found" error
 - [ ] Attempt to cancel an already-cancelled event — confirm "already cancelled" error
+- [ ] Cancel an event that was posted to Facebook (3.9u) — confirm the Facebook post is edited (not deleted) to start with "❌ CANCELLED — this event is no longer happening." and no longer includes the "RSVP … on our Discord" line
+- [ ] Cancel a Facebook-posted event from Discord's own event UI (Cancel Event on the scheduled event) instead of the command — confirm the Facebook post is marked CANCELLED the same way
 
 ### 3.8d `/host event archive`
 
@@ -2532,6 +2621,10 @@ See 2.8f for the full checklist — this Admin-tier pass just confirms Admins re
 ### 3.8j `/host event repost`
 
 See 2.8j for the full checklist — this Admin-tier pass just confirms Admins retain the same access Hosts have: run `/host event repost item:All of the above` in an active event channel and confirm the lineup, games to bring, and Quick Actions messages are reposted and pinned.
+
+### 3.8k `/host event facebook-event`
+
+See 2.8k for the full checklist — this Admin-tier pass just confirms Admins have the same access: run `/host event facebook-event id:<id>` for an event posted to Facebook and confirm the pre-filled link appears.
 
 ## 3.9 `/admin` — Admin Commands
 
@@ -2800,6 +2893,9 @@ Text channels have no forum tags and no thread is created for a listing — each
 - [ ] 👑 Run as non-admin — confirm "requires Manage Server permission"
 - [ ] Run with no options — confirm it shows the current channel ("*not set*" if none), enabled state, **Frequency: Weekly**, "Cleanup old posts on new cycle: **No**", and all 4 schedule lines (hint 1/2/3 + reveal, each as "Weekday Hour[am/pm]") — confirm nothing is auto-created just from viewing config
 - [ ] Run with `cleanup_old_posts:true` — confirm the reply shows "Cleanup old posts on new cycle: **Yes**" and no other setting changes
+- [ ] With the Facebook challenge also on, confirm that line adds "(on Facebook, hint posts only — reveal posts are kept)"
+- [ ] With no Facebook Page connected, run with `facebook:true` — confirm the reply shows "Facebook challenge (separate game, same schedule): **Yes**" plus a "⚠️ The Facebook challenge can't run yet" warning naming what's missing (`/admin facebook config`, or the `FACEBOOK_PAGE_TOKEN_<pageId>` env var)
+- [ ] With the Page and token set up (3.9u), run with `facebook:true` — confirm no warning appears; then run `facebook:false` and confirm it shows **No** (see 4.11 for the challenge itself)
 - [ ] Run with a non-text channel (e.g. a voice or forum channel) as `channel` — confirm "The challenge channel must be a **Text Channel**" and nothing is saved
 - [ ] Run with a valid text channel and `enabled:true` — confirm both save, and the reply reflects the new channel/state
 - [ ] Run with only `channel` set (no `enabled` option) — confirm the channel saves and the reply still shows "Enabled: No", since the feature needs both a channel and `enabled:true` before it posts
@@ -2827,6 +2923,60 @@ Text channels have no forum tags and no thread is created for a listing — each
 - [ ] Run with `confirm:false` (or omitted) — confirm "cancelled" and the leaderboard is unchanged
 - [ ] With at least one user on the leaderboard, run with `confirm:true` — confirm a success message, `/challenge leaderboard` now shows "No points on the board yet", and the pinned leaderboard message (4.9) updates to reflect the reset
 - [ ] Get a fresh correct guess after resetting — confirm scoring still works normally and the new total starts from 0, not the pre-reset value
+
+### 3.9u `/admin facebook config`
+
+**What it does:** Connects the server to a Facebook Page that events can be mirrored to (as ordinary Page posts — Facebook doesn't allow bots to create real Facebook Events), sets whether new events post there by default, and sets the Discord invite link added to those posts. The Page access token is never typed into Discord: it's read from a `FACEBOOK_PAGE_TOKEN_<pageId>` env var on the bot's host (Railway). Each server's settings are independent.
+
+**Prerequisites:** a Facebook Page you're an admin of, and a Meta developer app with a Page access token that has the `pages_manage_posts` permission. Add it on Railway as `FACEBOOK_PAGE_TOKEN_<pageId>` for the environment you're testing.
+
+- [ ] Run with no options on a fresh server — confirm it shows Page "*not connected*", "Post new events by default: No", and the invite as "*not set*"
+- [ ] Run `page_id:<your numeric Page ID>` **before** setting the env var — confirm it saves and shows "⚠️ no access token yet" with the exact env var name to set
+- [ ] Set that env var on Railway, wait for the redeploy, and run with no options — confirm "✅ access token found", and that the token's value is never shown
+- [ ] Run `page_id:RulebookRebels` (a vanity name, not the numeric ID) — confirm it's rejected with a hint to find the ID under About → Page transparency, and nothing is saved
+- [ ] Run `page_id:<id> discord_invite:discord.gg/abc123` (no `https://`) — confirm the invite is rejected **and** the Page ID in the same command isn't saved either
+- [ ] Run `discord_invite:https://discord.gg/<code>` and `post_by_default:true` — confirm the reply says "Facebook posting updated" and shows both values
+- [ ] Run `discord_invite:none` — confirm the invite is cleared and new Facebook posts no longer include the "RSVP … on our Discord" line
+- [ ] Run `page_id:none` — confirm the Page shows "*not connected*" again, and `/host event create … facebook:true` now warns that Facebook isn't connected
+- [ ] In a second server, run with no options — confirm it shows its own (unconnected) settings, unaffected by the first server's
+
+### 3.9v `/admin facebook test`
+
+**What it does:** Read-only check that the bot can reach the configured Facebook Page with its token, reporting the Page's name. Posts nothing. It can't confirm the token has `pages_manage_posts`, so the first real event post is the final check of posting.
+
+- [ ] With no Page connected — confirm "Facebook isn't connected yet"
+- [ ] With a Page set but no token env var — confirm the reply names the missing `FACEBOOK_PAGE_TOKEN_<pageId>` env var
+- [ ] With a valid token — confirm "✅ Connected to the Facebook Page **<Page name>**" and that nothing new appears on the Page
+- [ ] With an invalid or expired token — confirm "❌ Couldn't reach the Facebook Page: the Facebook Page access token is invalid or expired …"
+
+### 3.9w `/admin flyer config`
+
+**What it does:** Turns auto-generated event flyers on or off, and sets the flyer's logo, presenter name (the "<name> presents" line, which defaults to the server name), and colours. With flyers on, every new event gets a flyer image built from its details — attached to the Discord RSVP post, and used as the photo when the event is posted to Facebook (3.9u). Flyers aren't stored; they're re-rendered whenever the event's printed details change. Each server's logo and colours are its own; a server with no logo gets a flyer without one.
+
+- [ ] Run with no options on a fresh server — confirm "Generate flyers for new events: No", logo "*none — flyers show no logo*", each colour shown with "*(default)*", and the QR code status line
+- [ ] Run `enabled:true` — confirm it saves and shows "Event flyers updated"
+- [ ] Run `logo:<a transparent PNG>` — confirm "Logo: uploaded", then `/admin flyer preview` shows it at the top of the flyer
+- [ ] Run `logo:<a .gif or .webp>` — confirm "The logo must be a PNG or JPEG image" and the previous logo is kept
+- [ ] Run `logo:<an image over 4 MB>` — confirm "over 4 MB" and nothing changes
+- [ ] Run `logo:<image> remove_logo:true` together — confirm "not both" and nothing changes
+- [ ] Run `remove_logo:true` — confirm "Logo: *none*" and the preview no longer shows a logo
+- [ ] Run with no options — confirm "Presenter line" shows "<server name> presents" marked as the server name
+- [ ] Run `presenter_name:Rulebook Rebels` — confirm "Presenter line: "Rulebook Rebels presents"" and `/admin flyer preview` shows it instead of the server name
+- [ ] Run `presenter_name:` with 33+ characters — confirm the "1–32 characters" error and nothing is saved
+- [ ] Run `presenter_name:default` — confirm the flyer goes back to the server name
+- [ ] Run `background_color:#2b2d42 accent_color:#ffd166 text_color:#ffffff` — confirm the preview uses those colours
+- [ ] Run `background_color:teal` — confirm the "isn't a colour" error and nothing is saved (including any other options in the same command)
+- [ ] Run `background_color:default` — confirm the background goes back to the default and shows "*(default)*"
+- [ ] In a second server, run with no options — confirm its flyer settings (and logo) are independent of the first server's
+
+### 3.9x `/admin flyer preview`
+
+**What it does:** Shows an ephemeral preview of the flyer using the current settings and the server's next upcoming event (or a sample event if there isn't one). Works even while flyers are switched off. Posts nothing to Discord channels or Facebook.
+
+- [ ] With no upcoming events — confirm a flyer image appears with "Preview using a sample event"
+- [ ] With an upcoming event — confirm the preview shows that event's details and the reply names it
+- [ ] With flyers off — confirm the reply notes flyers are currently **off** and how to turn them on
+- [ ] With neither a Discord invite nor a Facebook Page configured (3.9u) — confirm the flyer has no QR code row at all; with just one configured, confirm only that QR code appears
 
 ## 3.10 `/room` — Private Rooms
 
@@ -3306,6 +3456,42 @@ These test cases involve genuine back-and-forth between two distinct Discord ide
 - A second, distinct Discord account (see the global Prerequisites section above — reusing one of your three test accounts is fine).
 - For 5.1: a marketplace channel configured (`/admin marketplace config`, 3.9m), and one account with an active sell or trade listing posted (`/marketplace post sell`/`post trade`, 1.7a/1.7b).
 - For 5.2: a welcome channel configured, and ideally an announcement channel too (`/admin welcome config`, 3.9j).
+
+## 4.11 Facebook Board Game Challenge (Hints, Guesses, Reveal)
+
+**What it does:** With `/admin challenge config facebook:true` (3.9s) and a connected Facebook Page (3.9u), the bot runs a second "Guess the Board Game" challenge on the Page. It uses the **same schedule** as the Discord challenge but a **different game**. Hints 1–3 and the reveal are posted as image cards with the clues and a BGG credit in the caption. The cards have their own dark navy and gold "game show" look, deliberately unlike the event flyer, and include:
+- the flyer logo (3.9w);
+- a "?" tile;
+- "HINT N OF 3" progress pips;
+- upcoming hints shown as locked panels with their unlock time;
+- a Discord QR code, if an invite is set (3.9u);
+- a "Powered by BGG" badge. People guess by commenting. About once a minute the bot checks the hint posts' comments:
+- **Correct guess:** the bot **hides** the comment (it's then only visible to its author and their friends), then replies "✅ Correct! Your guess is hidden…". The reply is hidden along with the comment.
+- **Wrong guess:** the bot replies "❌ Not it — keep guessing!"
+- **Base title shared by several games** (e.g. "Ticket to Ride"): the bot asks for the full title.
+
+It's **anonymous**: Facebook doesn't give the bot commenters' names, so there's no leaderboard. Hint posts 2 and 3 and the reveal report how many correct guesses there have been. The reveal shows the answer, the game's box art, the count, and a link to the Discord version for points.
+
+**Prerequisites:** the Page token must include `pages_read_user_content` and `pages_manage_engagement` as well as `pages_manage_posts` (3.9u). Testing needs at least one commenter **without** a role on the Meta app, to see the real anonymous behaviour. To avoid waiting days, set a near-term schedule with `/admin challenge config` (e.g. `frequency:daily` with consecutive hours).
+
+- [ ] At hint 1's scheduled time, confirm a "Guess the Board Game — Hint 1 of 3" image post appears on the Page. Confirm the caption lists hint 1, explains how to guess, gives the reveal time, links the Discord invite (if set), and credits boardgamegeek.com.
+- [ ] On that hint 1 card, confirm:
+  - it looks clearly different from an event flyer (navy and gold, "?" tile);
+  - Hints 2 and 3 appear as locked panels showing their scheduled unlock day and time;
+  - the Discord QR code scans to the invite.
+- [ ] With the Discord challenge also on, confirm the two tracks use **different** games this cycle (compare the two reveals afterwards)
+- [ ] Comment a wrong guess — within about a minute, confirm the Page replies "❌ Not it — keep guessing!" and the comment stays visible to everyone
+- [ ] Comment the correct answer from a second account — within about a minute, confirm:
+  - logged out or from an unrelated account, the comment and the bot's reply are **not visible**;
+  - the commenter still sees their comment **and** the "✅ Correct!" reply.
+- [ ] Comment just the shared base of a multi-game title (if the answer has one) — confirm the "🤔 That could be more than one game" reply
+- [ ] At hint 2 and hint 3, confirm new posts appear with every hint so far, and the caption reports the correct-guess count so far ("Nobody has solved it yet" if none)
+- [ ] Comment on an **older** hint post of the same cycle — confirm that guess is still answered
+- [ ] At the reveal time, confirm a reveal post shows "THE ANSWER WAS …", the box art, the correct-guess count and the Discord QR code, with the BGG link in the caption. Confirm later comments on the hint posts are no longer answered.
+- [ ] Confirm the reveal is dated: the card shows "Revealed <Month Day, Year>" and the caption's first line ends "(revealed <Month Day, Year>)", using the server's timezone. A reveal posting just after midnight UTC on an evening in the Americas should still show that evening's date.
+- [ ] With `cleanup_old_posts:true` (3.9s), when the **next** cycle's hint 1 posts, confirm the previous cycle's three Facebook **hint** posts are deleted from the Page and its **reveal post is kept**. With it off, confirm nothing is deleted.
+- [ ] Remove the Page's token env var while the challenge is on — confirm nothing posts, the bot doesn't crash, and Railway logs show "[FacebookChallenge] Skipping guild … env var isn't set"
+- [ ] Turn the Facebook challenge on with the Discord challenge **off** — confirm the Facebook one still runs on the configured schedule
 
 ## 5.1 Buyer + Seller — Marketplace Negotiation *(Member-tier flow — neither side needs an elevated role)*
 
