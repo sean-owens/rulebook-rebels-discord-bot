@@ -1,4 +1,12 @@
-import { Client, ChannelType, ForumChannel, PermissionFlagsBits, TextChannel } from 'discord.js';
+import {
+  Client,
+  ChannelType,
+  DiscordAPIError,
+  ForumChannel,
+  PermissionFlagsBits,
+  RESTJSONErrorCodes,
+  TextChannel,
+} from 'discord.js';
 import { GameNight, loadGameNights, upsertGameNight } from './storage';
 import { getGuildConfig } from './config';
 import { ensureGameNightTags, resolvedGameNightTag } from './gameNightTags';
@@ -107,7 +115,9 @@ export async function lockEventChannel(client: Client, gn: GameNight): Promise<v
       );
     }
 
-    await channel.permissionOverwrites.create(guild.roles.everyone, buildLockOverwrite(botCanDenyReactions));
+    // edit, not create: create replaces the whole @everyone overwrite, which
+    // would drop a private channel's ViewChannel deny and expose it to the server.
+    await channel.permissionOverwrites.edit(guild.roles.everyone, buildLockOverwrite(botCanDenyReactions));
 
     await channel.send('*This channel is now read-only.*');
 
@@ -117,6 +127,12 @@ export async function lockEventChannel(client: Client, gn: GameNight): Promise<v
     console.log(`Locked channel for game night ${gn.id}`);
   } catch (err) {
     console.warn(`Could not lock channel for game night ${gn.id}:`, err);
+    if (err instanceof DiscordAPIError && err.code === RESTJSONErrorCodes.MissingPermissions) {
+      console.warn(
+        `Hint: Discord only lets the bot deny a permission it has itself in the channel's category. ` +
+          `If the archive category denies Send Messages to @everyone, allow Send Messages for the bot's role there.`,
+      );
+    }
   }
 }
 

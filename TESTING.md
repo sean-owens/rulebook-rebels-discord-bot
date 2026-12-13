@@ -3092,7 +3092,8 @@ These features are triggered by Discord events and scheduled timers rather than 
 - [ ] Restart the bot with a past-due `lockAt` record — confirm the lock is applied on startup without waiting for the hourly check
 - [ ] Regression (#118): with the bot authorized via the current invite link (includes Add Reactions), lock an archived channel — confirm `@everyone` shows Send Messages ✗ and Add Reactions ✗, no `Missing Permissions` in the logs, and `locked: true` is saved
 - [ ] Regression (#118): with a bot that has NOT yet been re-authorized (no Add Reactions), lock an archived channel — confirm it still locks (Send Messages ✗, "now read-only" posted, `locked: true`), and the logs show a warning that it locked without blocking reactions because the bot lacks Add Reactions
-- [ ] Lock an archived **private** (RSVP-only) event channel — confirm a non-attendee still cannot see it afterward, and attendees can see it but can no longer post
+- [ ] Lock an archived **private** (RSVP-only) event channel — confirm a non-attendee still cannot see it afterward, and attendees can see it but can no longer post. Regression: the lock used to replace `@everyone`'s permissions, dropping the View Channel ✗ and exposing the channel — confirm `@everyone` now shows View Channel ✗ **and** Send Messages ✗ together
+- [ ] Make the archive category read-only (`@everyone` Send Messages ✗) without allowing Send Messages for the bot's role there, then let a lock run — confirm it fails with `Missing Permissions` followed by a "Hint:" log line pointing at the archive category, and `locked` stays unset. Then allow Send Messages for the bot's role on the category — confirm the next hourly check locks it
 - [ ] Lock an archived **open** event channel — confirm everyone can still see it but nobody can post
 
 ## 4.3 Archived Channel Auto-Deletion
