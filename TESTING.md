@@ -1781,7 +1781,7 @@ No permission differences from a regular member (see 1.7o for the full checklist
   - the details box with the date/time, "Location: …", the description, and the Discord invite, with no "�" marks;
   - the flyer as the cover photo;
   - "Your original post will be tagged with this event".
-  Facebook can't pre-fill the location or the end time. Confirm "In person or virtual" and the location are empty, and the end time is Facebook's default of start + 3 hours. Confirm the bot's reply tells the host to choose "In person", add the location, and set the exact end time, e.g. "set it to 5:00 PM". Do those, tap Create, and confirm the Facebook Event appears on the Page, tagged to the bot's post.
+  Facebook can't pre-fill the location or the end time. Confirm "In person or virtual" and the location are empty, and the end time is Facebook's default of start + 3 hours. Confirm the bot's reply tells the host to choose "In person", add the location, and set the exact end time, e.g. "set it to 5:00 PM". Do those, tap Create, and confirm the Facebook Event appears on the Page **attached to the bot's flyer post**: one post with its linked event, not a post plus a separate, duplicate-looking event. (Regression: before the link added `dialog_entry_point=page_intercept_notif`, the form said "Your original post will be tagged" but the event came out separate.)
 - [ ] Do the same for an event posted **without** a flyer — confirm the reply says "time and details" (no mention of a flyer) and the form has no cover photo
 - [ ] Run it for an event that isn't on Facebook — confirm "isn't on Facebook yet" with the `/host event edit id:<id> facebook:true` hint
 - [ ] Run it for a cancelled event — confirm "already cancelled"

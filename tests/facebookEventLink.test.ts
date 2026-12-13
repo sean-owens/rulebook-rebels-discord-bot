@@ -85,6 +85,12 @@ describe('buildFacebookEventCreateUrl', () => {
     expect(p.get('post_id')).toBe('122094117477589194');
   });
 
+  // Regression: with post_id alone, the form claimed the post would be tagged
+  // but the event came out separate from it — a duplicate-looking post + event.
+  it("opens the form the way Facebook's own prompt does, so the event attaches to the post", () => {
+    expect(params(buildFacebookEventCreateUrl(makeGameNight())).get('dialog_entry_point')).toBe('page_intercept_notif');
+  });
+
   it('leaves out the end time, cover photo, and post when the event has none', () => {
     const p = params(
       buildFacebookEventCreateUrl(
@@ -94,6 +100,7 @@ describe('buildFacebookEventCreateUrl', () => {
     expect(p.has('default_end_time')).toBe(false);
     expect(p.has('default_theme_photo_id')).toBe(false);
     expect(p.has('post_id')).toBe(false);
+    expect(p.has('dialog_entry_point')).toBe(false);
   });
 
   it('shortens only the description when the link would be too long', () => {

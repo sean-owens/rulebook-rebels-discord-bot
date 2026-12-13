@@ -16,7 +16,11 @@
 //     stripped
 //   default_theme_photo_id — the cover image (our flyer photo); if the photo no
 //     longer exists, Facebook silently falls back to the Page's cover photo
-//   post_id — tags our Facebook post to the new event
+//   post_id + dialog_entry_point=page_intercept_notif — attaches the new event
+//     to our Facebook post. post_id alone only makes the form *say* "Your
+//     original post will be tagged with this event"; the event still comes out
+//     separate unless the entry point matches the one Facebook's own "make this
+//     post an event?" prompt uses (verified by creating events both ways).
 // Neither the location nor "In person" can be pre-filled. Tried for the
 // location: default_location, default_place_name, location, place, place_name,
 // default_place, default_location_name (also alongside the in-person setting),
@@ -72,7 +76,10 @@ export function buildFacebookEventCreateUrl(gn: GameNight, inviteUrl?: string): 
     if (gn.endTimeISO) params.set('default_end_time', toUnixSeconds(gn.endTimeISO));
     params.set('default_description', description);
     if (gn.facebookPhotoId) params.set('default_theme_photo_id', gn.facebookPhotoId);
-    if (gn.facebookPostId) params.set('post_id', barePostId(gn.facebookPostId));
+    if (gn.facebookPostId) {
+      params.set('post_id', barePostId(gn.facebookPostId));
+      params.set('dialog_entry_point', 'page_intercept_notif');
+    }
     return `${FACEBOOK_EVENT_CREATE_URL}?${params.toString()}`;
   };
 
