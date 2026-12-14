@@ -1,10 +1,41 @@
 import fs from 'fs';
 import path from 'path';
-import { S3Client, GetObjectCommand, PutObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
+import {
+  S3Client,
+  S3ClientConfig,
+  GetObjectCommand,
+  PutObjectCommand,
+  DeleteObjectCommand,
+} from '@aws-sdk/client-s3';
 
 const BUCKET = process.env.AWS_S3_BUCKET_NAME;
 
-function s3Client(): S3Client {
+// The AWS SDK's defaults have no request timeout at all, so a stalled bucket
+// connection used to leave the awaiting caller hanging forever with nothing
+// logged. On 2026-12-14 that froze every slash command (see
+// trackCommandUsage) and the hourly challenge save in production. With these
+// limits a stuck call fails with a TimeoutError the caller can log instead.
+export interface S3Timeouts {
+  // Time allowed to open the TCP/TLS connection.
+  connectionTimeoutMs: number;
+  // Time from sending the request until response headers arrive.
+  requestTimeoutMs: number;
+  // Longest silence allowed on the socket, which also covers the response
+  // body. Must stay under 6000: the SDK only applies a socket timeout from
+  // the start of the request when it's below 6s, and defers it otherwise.
+  socketTimeoutMs: number;
+}
+
+export const DEFAULT_S3_TIMEOUTS: S3Timeouts = {
+  connectionTimeoutMs: 3_000,
+  requestTimeoutMs: 5_000,
+  socketTimeoutMs: 5_000,
+};
+
+export function createS3Client(
+  timeouts: S3Timeouts = DEFAULT_S3_TIMEOUTS,
+  overrides: Partial<S3ClientConfig> = {},
+): S3Client {
   return new S3Client({
     region: process.env.AWS_DEFAULT_REGION,
     endpoint: process.env.AWS_ENDPOINT_URL,
@@ -13,7 +44,27 @@ function s3Client(): S3Client {
       accessKeyId: process.env.AWS_ACCESS_KEY_ID!,
       secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY!,
     },
+    requestHandler: {
+      connectionTimeout: timeouts.connectionTimeoutMs,
+      requestTimeout: timeouts.requestTimeoutMs,
+      socketTimeout: timeouts.socketTimeoutMs,
+      // Without this, an exceeded requestTimeout only logs a warning and the
+      // request keeps waiting.
+      throwOnRequestTimeout: true,
+    },
+    ...overrides,
   });
+}
+
+// One client for the life of the process. Each S3Client owns its own
+// keep-alive connection pool, and this used to build a new client for every
+// storage call, opening fresh connections each time and leaving idle ones
+// behind for the server to close.
+let sharedS3Client: S3Client | undefined;
+
+function s3Client(): S3Client {
+  sharedS3Client ??= createS3Client();
+  return sharedS3Client;
 }
 
 function dataDir(): string {

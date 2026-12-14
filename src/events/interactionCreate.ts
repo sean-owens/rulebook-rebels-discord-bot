@@ -161,7 +161,7 @@ import {
   handleChallengeDisambiguationSelect,
   handleHubChallengeLeaderboardButton,
 } from '../commands/boardgamechallenge';
-import { extractCommandUsage, recordCommandUsage } from '../utils/commandUsageStorage';
+import { trackCommandUsage } from '../utils/commandUsageStorage';
 import { handleWelcomeWaveButton } from './guildMemberAdd';
 import { CHALLENGE_DISAMBIG_PREFIX } from './messageCreate';
 import { WAVE_BUTTON_PREFIX, waveButtonTargetUserId } from '../utils/welcomeAnnouncement';
@@ -179,14 +179,7 @@ export async function handleInteraction(interaction: Interaction): Promise<void>
       if (interaction.commandName === 'admin') await handleAdminAutocomplete(interaction);
       else if (interaction.commandName === 'marketplace') await handleMarketplaceAutocomplete(interaction);
     } else if (interaction.isChatInputCommand()) {
-      if (interaction.guildId) {
-        try {
-          const { commandPath, paramNames } = extractCommandUsage(interaction);
-          await recordCommandUsage(interaction.guildId, commandPath, paramNames);
-        } catch (err) {
-          console.error('[CommandUsage] Failed to record usage:', err);
-        }
-      }
+      trackCommandUsage(interaction);
       if (interaction.commandName === 'help') await executeHelp(interaction);
       else if (interaction.commandName === 'getting-started') await executeGettingStarted(interaction);
       else if (interaction.commandName === 'event') await executeGameNight(interaction);
