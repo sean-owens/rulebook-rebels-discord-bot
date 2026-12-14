@@ -7,6 +7,7 @@ import {
   extractCommandUsage,
   loadCommandUsage,
   recordCommandUsage,
+  trackCommandUsage,
 } from '../src/utils/commandUsageStorage';
 
 function fakeInteraction(
@@ -118,6 +119,17 @@ describe('commandUsageStorage', () => {
 
     expect(await loadCommandUsage('guild-1')).toHaveLength(1);
     expect(await loadCommandUsage('guild-2')).toHaveLength(1);
+  });
+
+  it('counts every command when several are tracked back to back', async () => {
+    const help = fakeInteraction('help', []);
+    Object.assign(help, { guildId: 'guild-1' });
+    void trackCommandUsage(help);
+    void trackCommandUsage(help);
+    await trackCommandUsage(help);
+
+    const [entry] = await loadCommandUsage('guild-1');
+    expect(entry.totalCalls).toBe(3);
   });
 
   it('keeps separate entries per command path within the same guild', async () => {

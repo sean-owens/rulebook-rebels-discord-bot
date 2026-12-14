@@ -2849,7 +2849,7 @@ Text channels have no forum tags and no thread is created for a listing — each
 
 ### 3.9p `/admin usage`
 
-**What it does:** Shows, per this server, which slash commands (and subcommands) have been called and how many times, plus a count of how often each optional parameter was supplied — never the parameter values themselves. Tracking starts from whenever this feature was deployed; nothing is backfilled.
+**What it does:** Shows, per this server, which slash commands (and subcommands) have been called and how many times, plus a count of how often each optional parameter was supplied — never the parameter values themselves. Tracking starts from whenever this feature was deployed; nothing is backfilled. Usage is saved in the background after the command starts, so a slow or failing save never delays or blocks the command itself.
 
 - [ ] 👑 Run as non-admin — confirm "requires Manage Server permission"
 - [ ] On a server with no prior command activity since this feature was deployed, run `/admin usage` — confirm "No command usage recorded yet."
@@ -2857,6 +2857,8 @@ Text channels have no forum tags and no thread is created for a listing — each
 - [ ] For a command run with an optional parameter (e.g. `/admin event config location:...`), confirm the reply shows that parameter name and count (e.g. `location: 1`) — and confirm the actual value typed (e.g. the location text) never appears anywhere in the reply
 - [ ] Run the same command again without that optional parameter — confirm the total call count increases but the parameter's count does not
 - [ ] Confirm this is per-server: running commands on a different server the bot is in does not affect this server's counts
+- [ ] Run the same command three times in quick succession, then `/admin usage` — confirm all three are counted (background saves run one at a time, so none overwrite another)
+- [ ] Regression (2026-12-14 "The application did not respond"): after a deploy, run several different commands (e.g. `/help`, `/admin challenge config`, `/library mine`) — confirm each responds right away. In Railway logs, confirm each `[interaction]` line is followed by normal activity, not silence; if the storage bucket is ever slow or unreachable, the logs should show a `[CommandUsage] Failed to record usage:` line with a `TimeoutError` while the command itself still answers
 
 ### 3.9q `/admin general config`
 
