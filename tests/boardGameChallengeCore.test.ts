@@ -69,6 +69,8 @@ import {
   generateClues,
   normalizeGuess,
   isCorrectGuess,
+  isNearMissGuess,
+  judgeChallengeGuess,
   classifyGuessMatch,
   findDisambiguationCandidates,
   awardCorrectGuess,
@@ -285,6 +287,76 @@ describe('classifyGuessMatch', () => {
 
   it('treats a title with no subtitle as a full match', () => {
     expect(classifyGuessMatch('catan', 'Catan')).toBe('full');
+  });
+});
+
+describe('isNearMissGuess', () => {
+  const title = 'Pandemic Legacy: Season 2';
+
+  it('flags a guess naming only part of the title (the reported "Pandemic" case)', () => {
+    expect(isCorrectGuess('Pandemic', title)).toBe(false);
+    expect(isNearMissGuess('Pandemic', title)).toBe(true);
+    expect(isNearMissGuess('pandemic legacy', title)).toBe(true);
+  });
+
+  it('counts subtitle words and forgives one typo on longer words', () => {
+    expect(isNearMissGuess('Pandemic Legacy Season 1', title)).toBe(true);
+    expect(isNearMissGuess('Pandemik', title)).toBe(true);
+    expect(isNearMissGuess('Wondrs Duel', '7 Wonders')).toBe(true);
+  });
+
+  it('requires short words to match exactly', () => {
+    expect(isNearMissGuess('Rise', 'Ticket to Ride')).toBe(false);
+    expect(isNearMissGuess('Ride', 'Ticket to Ride')).toBe(true);
+  });
+
+  it('ignores filler words, bare numbers, and very short words', () => {
+    expect(isNearMissGuess('Season 2', 'Pandemic Legacy')).toBe(false);
+    expect(isNearMissGuess('2', title)).toBe(false);
+    expect(isNearMissGuess('The Game of Life', 'Game of Thrones: The Board Game')).toBe(false);
+    expect(isNearMissGuess('to', 'Ticket to Ride')).toBe(false);
+  });
+
+  it('is false for an unrelated or empty guess', () => {
+    expect(isNearMissGuess('Carcassonne', title)).toBe(false);
+    expect(isNearMissGuess('', title)).toBe(false);
+  });
+});
+
+describe('judgeChallengeGuess', () => {
+  beforeEach(() => {
+    _resetCatalog();
+    _loadFromCsvText(`id,name,yearpublished,rank,bayesaverage,average,usersrated,is_expansion,abstracts_rank
+1,Ticket to Ride,2004,50,,,,0,
+2,"Ticket to Ride: Europe",2005,80,,,,0,
+3,"Pandemic Legacy: Season 2",2017,60,,,,0,
+`);
+  });
+  afterEach(() => _resetCatalog());
+
+  it('judges correct, close, and wrong guesses', () => {
+    const challenge = { title: 'Pandemic Legacy: Season 2', bggId: '3' };
+    expect(judgeChallengeGuess('pandemic legacy season 2', challenge)).toEqual({ verdict: 'correct' });
+    expect(judgeChallengeGuess('Pandemic', challenge)).toEqual({ verdict: 'close' });
+    expect(judgeChallengeGuess('Carcassonne', challenge)).toEqual({ verdict: 'wrong' });
+  });
+
+  it('asks which game was meant when several share the guessed base, listing them', () => {
+    const judgement = judgeChallengeGuess('Ticket to Ride', { title: 'Ticket to Ride: Europe', bggId: '2' });
+    expect(judgement.verdict).toBe('ambiguous');
+    expect(judgement.verdict === 'ambiguous' && judgement.candidates.map((c) => c.id)).toEqual(['1', '2']);
+  });
+
+  it('accepts a base-only guess outright when no other game shares the base', () => {
+    expect(judgeChallengeGuess('Pandemic Legacy', { title: 'Pandemic Legacy: Season 2', bggId: '3' })).toEqual({
+      verdict: 'correct',
+    });
+  });
+
+  it('never calls a correct guess merely close', () => {
+    expect(judgeChallengeGuess('Ticket to Ride Europe', { title: 'Ticket to Ride: Europe', bggId: '2' })).toEqual({
+      verdict: 'correct',
+    });
   });
 });
 

@@ -52,6 +52,7 @@ import { renderHintCard, renderRevealCard } from '../src/flyer/challengeCard';
 import { selectChallengeGame } from '../src/utils/boardGameChallenge';
 import {
   REPLY_AMBIGUOUS,
+  REPLY_CLOSE,
   REPLY_CORRECT,
   REPLY_WRONG,
   buildHintCaption,
@@ -164,9 +165,14 @@ describe('judgeGuess', () => {
   it('accepts the title with the same forgiveness as Discord (case, typos, leading article)', () => {
     const challenge = { title: 'Catan', bggId: '13' };
     expect(judgeGuess('catan', challenge)).toBe('correct');
-    expect(judgeGuess('Is it Catan?', challenge)).toBe('wrong'); // extra words aren't stripped — same as Discord
+    // Extra words aren't stripped, but the guess names part of the title — same as Discord.
+    expect(judgeGuess('Is it Catan?', challenge)).toBe('close');
     expect(judgeGuess('Catann', challenge)).toBe('correct');
     expect(judgeGuess('Carcassonne', challenge)).toBe('wrong');
+  });
+
+  it('calls a guess naming part of the title close (e.g. "Pandemic" for "Pandemic Legacy: Season 2")', () => {
+    expect(judgeGuess('Pandemic', { title: 'Pandemic Legacy: Season 2', bggId: '99' })).toBe('close');
   });
 
   it('asks for the full title when a base-title guess matches several games', () => {
@@ -278,6 +284,33 @@ describe('processChallengeComments', () => {
     expect(client.hideComment).not.toHaveBeenCalled();
     expect(client.replyToComment).toHaveBeenCalledWith('c2', 'page-token', REPLY_WRONG);
     expect((await getActiveFacebookChallenge(GUILD))?.correctCommentIds).toEqual([]);
+  });
+
+  it('hides a close guess before replying 🔥, without counting it as correct', async () => {
+    const challenge = await seedChallenge({ title: 'Pandemic Legacy: Season 2', bggId: '99' });
+    vi.mocked(client.getPostComments).mockResolvedValueOnce([comment('c5', 'Pandemic')]);
+
+    await processChallengeComments(challenge);
+
+    expect(client.hideComment).toHaveBeenCalledWith('c5', 'page-token');
+    expect(client.replyToComment).toHaveBeenCalledWith('c5', 'page-token', REPLY_CLOSE);
+    expect(vi.mocked(client.hideComment).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(client.replyToComment).mock.invocationCallOrder[0],
+    );
+    const saved = await getActiveFacebookChallenge(GUILD);
+    expect(saved?.correctCommentIds).toEqual([]);
+    expect(saved?.processedCommentIds).toEqual(['c5']);
+  });
+
+  it('leaves a close guess unprocessed (and silent) when hiding fails, so the next poll retries', async () => {
+    const challenge = await seedChallenge({ title: 'Pandemic Legacy: Season 2', bggId: '99' });
+    vi.mocked(client.getPostComments).mockResolvedValueOnce([comment('c6', 'Pandemic')]);
+    vi.mocked(client.hideComment).mockRejectedValueOnce(new client.FacebookApiError('nope', 1));
+
+    await processChallengeComments(challenge);
+
+    expect(client.replyToComment).not.toHaveBeenCalled();
+    expect((await getActiveFacebookChallenge(GUILD))?.processedCommentIds).toEqual([]);
   });
 
   it('asks for the full title when a guess is ambiguous', async () => {

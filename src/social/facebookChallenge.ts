@@ -14,10 +14,10 @@
 // people with a role on the app, i.e. not the players.
 import { GuildConfig, getGuildConfig, getGuildIdsWithConfig } from '../utils/config';
 import {
-  classifyGuessMatch,
+  GuessVerdict,
   decideChallengeStep,
-  findDisambiguationCandidates,
   generateClues,
+  judgeChallengeGuess,
   challengeStageInstant,
   selectChallengeGame,
 } from '../utils/boardGameChallenge';
@@ -48,6 +48,8 @@ import { ChallengeImage, correctGuessesLabel, renderHintCard, renderRevealCard }
 export const FACEBOOK_CHALLENGE_POLL_MS = 60_000;
 
 export const REPLY_CORRECT = '✅ Correct! Your guess is hidden so it stays a secret until the reveal.';
+export const REPLY_CLOSE =
+  "🔥 So close! Part of your guess is right — keep going! Your comment is hidden so nobody else gets a head start.";
 export const REPLY_WRONG = '❌ Not it — keep guessing!';
 export const REPLY_AMBIGUOUS = '🤔 That could be more than one game — comment again with the full title!';
 
@@ -80,17 +82,11 @@ export function formatScheduleLabel(instant: Date, timeZone: string): string {
   return `${weekday} at ${hour}`;
 }
 
-export type GuessVerdict = 'correct' | 'ambiguous' | 'wrong';
-
-// Same matching rules as the Discord challenge (typo/word-order/subtitle
-// forgiveness — see classifyGuessMatch). Facebook has no dropdown for the
-// Discord version's "which did you mean?" prompt, so an ambiguous base-title
-// guess just gets asked for the full title instead.
+// The shared Discord/Facebook verdict (see judgeChallengeGuess). Facebook has
+// no dropdown for the Discord version's "which did you mean?" prompt, so an
+// ambiguous base-title guess just gets asked for the full title instead.
 export function judgeGuess(guess: string, challenge: Pick<FacebookChallenge, 'title' | 'bggId'>): GuessVerdict {
-  const tier = classifyGuessMatch(guess, challenge.title);
-  if (tier === 'none') return 'wrong';
-  if (tier === 'base' && findDisambiguationCandidates(guess, challenge.bggId).length > 1) return 'ambiguous';
-  return 'correct';
+  return judgeChallengeGuess(guess, challenge).verdict;
 }
 
 export function buildHintCaption(
@@ -309,10 +305,22 @@ export async function checkAndAdvanceFacebookChallenges(now = Date.now()): Promi
 
 // ── Guesses ───────────────────────────────────────────────────────────────────
 
+// The verdicts whose comment gives away part of the answer, so it's hidden
+// (visible only to its author and their friends) before the bot replies —
+// a public "close!" under "Pandemic" would tip off everyone reading.
+const HIDDEN_VERDICTS: ReadonlySet<GuessVerdict> = new Set(['correct', 'close']);
+
+const REPLIES: Record<GuessVerdict, string> = {
+  correct: REPLY_CORRECT,
+  close: REPLY_CLOSE,
+  ambiguous: REPLY_AMBIGUOUS,
+  wrong: REPLY_WRONG,
+};
+
 // Answers every not-yet-handled guess comment on the challenge's hint posts.
-// A correct guess is only recorded once it's confirmed hidden — if hiding
-// fails, the comment is left unprocessed and retried next poll, rather than
-// replying (which would draw attention to a still-visible answer).
+// A correct or close guess is only replied to once it's confirmed hidden — if
+// hiding fails, the comment is left unprocessed and retried next poll, rather
+// than replying (which would draw attention to a still-visible answer).
 export async function processChallengeComments(challenge: FacebookChallenge): Promise<void> {
   const token = tokenFor(challenge);
   const seen = new Set(challenge.processedCommentIds);
@@ -331,22 +339,18 @@ export async function processChallengeComments(challenge: FacebookChallenge): Pr
         continue;
       }
       const verdict = judgeGuess(guess, challenge);
-      if (verdict === 'correct') {
+      if (HIDDEN_VERDICTS.has(verdict)) {
         try {
           await hideComment(comment.id, token);
         } catch (err) {
-          log(`Could not hide correct guess ${comment.id} — will retry next poll`, err);
+          log(`Could not hide ${verdict} guess ${comment.id} — will retry next poll`, err);
           continue;
         }
-        correct.push(comment.id);
-        await replyToComment(comment.id, token, REPLY_CORRECT).catch((err) =>
-          log(`Hid correct guess ${comment.id} but could not reply`, err),
-        );
-      } else {
-        await replyToComment(comment.id, token, verdict === 'ambiguous' ? REPLY_AMBIGUOUS : REPLY_WRONG).catch((err) =>
-          log(`Could not reply to guess ${comment.id}`, err),
-        );
       }
+      if (verdict === 'correct') correct.push(comment.id);
+      await replyToComment(comment.id, token, REPLIES[verdict]).catch((err) =>
+        log(`Could not reply to ${verdict} guess ${comment.id}`, err),
+      );
       processed.push(comment.id);
     }
   }

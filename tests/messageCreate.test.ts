@@ -10,16 +10,14 @@ vi.mock('../src/utils/boardGameChallengeStorage', () => ({
   getActiveChallenge: (...args: unknown[]) => mockGetActiveChallenge(...args),
 }));
 
-const mockClassify = vi.fn();
-const mockFindCandidates = vi.fn();
+const mockJudge = vi.fn();
 const mockAward = vi.fn();
 vi.mock('../src/utils/boardGameChallenge', () => ({
-  classifyGuessMatch: (...args: unknown[]) => mockClassify(...args),
-  findDisambiguationCandidates: (...args: unknown[]) => mockFindCandidates(...args),
+  judgeChallengeGuess: (...args: unknown[]) => mockJudge(...args),
   awardCorrectGuess: (...args: unknown[]) => mockAward(...args),
 }));
 
-import { handleMessageCreate } from '../src/events/messageCreate';
+import { closeGuessAnnouncement, handleMessageCreate } from '../src/events/messageCreate';
 
 function makeMessage(overrides: Record<string, unknown> = {}) {
   return {
@@ -90,23 +88,54 @@ describe('handleMessageCreate', () => {
     });
     const message = makeMessage();
     await handleMessageCreate(message);
-    expect(mockClassify).not.toHaveBeenCalled();
+    expect(mockJudge).not.toHaveBeenCalled();
     expect(message.react).not.toHaveBeenCalled();
   });
 
   it('reacts with a cross on an incorrect guess and leaves the message', async () => {
-    mockClassify.mockReturnValue('none');
+    mockJudge.mockReturnValue({ verdict: 'wrong' });
     const message = makeMessage({ content: 'Wrong Game' });
 
     await handleMessageCreate(message);
 
+    expect(mockJudge).toHaveBeenCalledWith('Wrong Game', CHALLENGE);
     expect(message.react).toHaveBeenCalledWith('❌');
     expect(message.delete).not.toHaveBeenCalled();
     expect(mockAward).not.toHaveBeenCalled();
   });
 
+  describe('close guesses', () => {
+    it('deletes a close guess and posts an answer-free "getting close" note, without scoring', async () => {
+      mockJudge.mockReturnValue({ verdict: 'close' });
+      const message = makeMessage({ content: 'Pandemic' });
+
+      await handleMessageCreate(message);
+
+      expect(message.delete).toHaveBeenCalled();
+      expect(message.channel.send).toHaveBeenCalledWith(closeGuessAnnouncement('user-1'));
+      expect(message.channel.send.mock.calls[0][0]).not.toContain('Pandemic');
+      expect(message.react).not.toHaveBeenCalled();
+      expect(mockAward).not.toHaveBeenCalled();
+    });
+
+    it('posts nothing when the close guess cannot be deleted, so it is never flagged in the open', async () => {
+      mockJudge.mockReturnValue({ verdict: 'close' });
+      const message = makeMessage({
+        content: 'Pandemic',
+        delete: vi.fn(async () => {
+          throw new Error('Missing Permissions');
+        }),
+      });
+
+      await handleMessageCreate(message);
+
+      expect(message.channel.send).not.toHaveBeenCalled();
+      expect(mockAward).not.toHaveBeenCalled();
+    });
+  });
+
   it('awards the guess and deletes the message on a correct guess', async () => {
-    mockClassify.mockReturnValue('full');
+    mockJudge.mockReturnValue({ verdict: 'correct' });
     mockAward.mockResolvedValue({ points: 100, totalPoints: 250 });
     const message = makeMessage({ content: 'Catan' });
 
@@ -118,7 +147,7 @@ describe('handleMessageCreate', () => {
   });
 
   it('does not delete the message when awardCorrectGuess reports an already-scored race', async () => {
-    mockClassify.mockReturnValue('full');
+    mockJudge.mockReturnValue({ verdict: 'correct' });
     mockAward.mockResolvedValue(undefined);
     const message = makeMessage({ content: 'Catan' });
 
@@ -127,18 +156,19 @@ describe('handleMessageCreate', () => {
     expect(message.delete).not.toHaveBeenCalled();
   });
 
-  describe('base-only guesses', () => {
-    it('sends a dropdown instead of scoring when 2+ catalog games share the base', async () => {
-      mockClassify.mockReturnValue('base');
-      mockFindCandidates.mockReturnValue([
-        { id: '13', name: 'Catan', year: 1995, isExpansion: false, rank: 1 },
-        { id: '14', name: 'Catan: Seafarers', year: 1997, isExpansion: false, rank: 2 },
-      ]);
+  describe('ambiguous guesses', () => {
+    it('sends a "which did you mean?" dropdown instead of scoring', async () => {
+      mockJudge.mockReturnValue({
+        verdict: 'ambiguous',
+        candidates: [
+          { id: '13', name: 'Catan', year: 1995, isExpansion: false, rank: 1 },
+          { id: '14', name: 'Catan: Seafarers', year: 1997, isExpansion: false, rank: 2 },
+        ],
+      });
       const message = makeMessage({ content: 'Catan' });
 
       await handleMessageCreate(message);
 
-      expect(mockFindCandidates).toHaveBeenCalledWith('Catan', '13');
       expect(message.reply).toHaveBeenCalledTimes(1);
       const payload = message.reply.mock.calls[0][0];
       expect(payload.components).toHaveLength(1);
@@ -149,25 +179,5 @@ describe('handleMessageCreate', () => {
       expect(message.react).not.toHaveBeenCalled();
     });
 
-    it('scores immediately when the base is not shared by another game', async () => {
-      mockClassify.mockReturnValue('base');
-      mockFindCandidates.mockReturnValue([{ id: '13', name: 'Catan', year: 1995, isExpansion: false, rank: 1 }]);
-      mockAward.mockResolvedValue({ points: 100, totalPoints: 100 });
-      const message = makeMessage();
-
-      await handleMessageCreate(message);
-
-      expect(message.reply).not.toHaveBeenCalled();
-      expect(mockAward).toHaveBeenCalled();
-    });
-
-    it('does not look for candidates on a full/subtitle match', async () => {
-      mockClassify.mockReturnValue('subtitle');
-      mockAward.mockResolvedValue({ points: 100, totalPoints: 100 });
-
-      await handleMessageCreate(makeMessage());
-
-      expect(mockFindCandidates).not.toHaveBeenCalled();
-    });
   });
 });
