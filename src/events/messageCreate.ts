@@ -1,14 +1,37 @@
 import { ActionRowBuilder, Message, StringSelectMenuBuilder, TextChannel } from 'discord.js';
 import { getGuildConfig } from '../utils/config';
 import { getActiveChallenge, WeeklyChallenge } from '../utils/boardGameChallengeStorage';
-import {
-  classifyGuessMatch,
-  findDisambiguationCandidates,
-  awardCorrectGuess,
-} from '../utils/boardGameChallenge';
+import { judgeChallengeGuess, awardCorrectGuess } from '../utils/boardGameChallenge';
 import type { BGGCatalogEntry } from '../utils/bggCatalog';
 
 export const CHALLENGE_DISAMBIG_PREFIX = 'bgchallenge_disambig_';
+
+export function closeGuessAnnouncement(userId: string): string {
+  return `🔥 <@${userId}> is getting close — part of that guess was right! (Guess removed so nobody else gets a head start.)`;
+}
+
+// Side effect: a close guess ("Pandemic" for "Pandemic Legacy: Season 2")
+// gives away part of the answer, so — like a correct one — it's deleted, and
+// an answer-free note tells the guesser they're on the right track. Discord's
+// version of the Facebook challenge hiding a close comment. If the guess
+// can't be deleted, nothing is posted, since a "close!" next to a visible
+// guess would tip off everyone in the channel.
+async function handleCloseGuess(message: Message): Promise<void> {
+  try {
+    await message.delete();
+  } catch (err) {
+    console.warn(
+      `[BoardGameChallenge] Could not delete close guess in guild ${message.guildId} (missing Manage Messages?) — not announcing it:`,
+      err,
+    );
+    return;
+  }
+  await (message.channel as TextChannel)
+    .send(closeGuessAnnouncement(message.author.id))
+    .catch((err: unknown) =>
+      console.warn(`[BoardGameChallenge] Failed to post close-guess note in guild ${message.guildId}:`, err),
+    );
+}
 
 // Side effect: asks the guesser which of several same-base games they meant.
 // The customId carries the challenge and guesser ids (no underscores in
@@ -52,20 +75,19 @@ export async function handleMessageCreate(message: Message): Promise<void> {
   if (!challenge || challenge.hintsPostedCount === 0) return;
   if (challenge.correctGuesses.some((g) => g.userId === message.author.id)) return;
 
-  const tier = classifyGuessMatch(message.content, challenge.title);
-  if (tier === 'none') {
+  // Same verdict the Facebook challenge uses (see judgeChallengeGuess).
+  const judgement = judgeChallengeGuess(message.content, challenge);
+  if (judgement.verdict === 'wrong') {
     await message.react('❌').catch(() => null);
     return;
   }
-
-  // A base-only guess ("Star Wars") that several catalog games share isn't
-  // scored on the spot — the guesser picks which one they meant instead.
-  if (tier === 'base') {
-    const candidates = findDisambiguationCandidates(message.content, challenge.bggId);
-    if (candidates.length > 1) {
-      await sendDisambiguationPrompt(message, challenge, candidates);
-      return;
-    }
+  if (judgement.verdict === 'close') {
+    await handleCloseGuess(message);
+    return;
+  }
+  if (judgement.verdict === 'ambiguous') {
+    await sendDisambiguationPrompt(message, challenge, judgement.candidates);
+    return;
   }
 
   const result = await awardCorrectGuess(

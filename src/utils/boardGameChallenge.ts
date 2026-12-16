@@ -264,6 +264,37 @@ export function isCorrectGuess(guess: string, title: string): boolean {
   return classifyGuessMatch(guess, title) !== 'none';
 }
 
+// Words too common in titles or guesses to signal a near miss on their own
+// ("Game of Thrones" shouldn't be "close" to every "... of ..." title).
+const NEAR_MISS_IGNORED_WORDS = new Set([
+  'the', 'and', 'for', 'with', 'from', 'its', 'this', 'that', 'not',
+  'game', 'games', 'board', 'card', 'cards', 'edition',
+]);
+
+// A title's or guess's words that can count toward a near miss: 3+ letters,
+// not a bare number ("2" alone says nothing), not a filler word.
+function significantWords(text: string): string[] {
+  return cleanWords(text)
+    .split(' ')
+    .filter((w) => w.length >= 3 && !/^\d+$/.test(w) && !NEAR_MISS_IGNORED_WORDS.has(w));
+}
+
+// One typo is forgiven on longer words ("wonder" ~ "wonders"); short words
+// must match exactly, since one edit turns "ride" into "rise".
+function wordsMatch(a: string, b: string): boolean {
+  if (a === b) return true;
+  return a.length >= 5 && b.length >= 5 && editDistanceAtMost(a, b, 1);
+}
+
+// A wrong guess that still shares a meaningful word with the title, e.g.
+// "Pandemic" for "Pandemic Legacy: Season 2", or "Pandemic Legacy Season 1".
+// Only meaningful once classifyGuessMatch has said 'none' — callers check
+// that first, so a correct guess never comes back as merely "close".
+export function isNearMissGuess(guess: string, title: string): boolean {
+  const titleWords = significantWords(title); // subtitle words count too
+  return significantWords(guess).some((g) => titleWords.some((t) => wordsMatch(g, t)));
+}
+
 // Other catalog entries whose own base title (see splitTitle) is a match for
 // the guess itself — i.e. other games this guess could equally have meant.
 // Only meaningful for a 'base'-tier guess (see classifyGuessMatch): a guess
@@ -300,6 +331,35 @@ export function findDisambiguationCandidates(guess: string, correctBggId: string
   const deduped = [...new Map(withAnswer.map((e) => [e.id, e] as const)).values()];
   deduped.sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity));
   return deduped.slice(0, limit);
+}
+
+export type GuessVerdict = 'correct' | 'ambiguous' | 'close' | 'wrong';
+
+export type GuessJudgement =
+  | { verdict: 'correct' }
+  // Several catalog games share the guessed base title — see findDisambiguationCandidates.
+  | { verdict: 'ambiguous'; candidates: BGGCatalogEntry[] }
+  // Wrong, but shares a meaningful word with the title — see isNearMissGuess.
+  | { verdict: 'close' }
+  | { verdict: 'wrong' };
+
+// The one place a challenge guess is judged, shared by the Discord challenge
+// (events/messageCreate.ts) and the Facebook one (social/facebookChallenge.ts)
+// so both platforms always accept and reject exactly the same guesses. Only
+// how each platform *responds* to a verdict differs.
+export function judgeChallengeGuess(
+  guess: string,
+  challenge: { title: string; bggId: string },
+): GuessJudgement {
+  const tier = classifyGuessMatch(guess, challenge.title);
+  if (tier === 'none') return { verdict: isNearMissGuess(guess, challenge.title) ? 'close' : 'wrong' };
+  // A base-only guess ("Star Wars") that several catalog games share isn't
+  // accepted on the spot — the guesser has to say which one they meant.
+  if (tier === 'base') {
+    const candidates = findDisambiguationCandidates(guess, challenge.bggId);
+    if (candidates.length > 1) return { verdict: 'ambiguous', candidates };
+  }
+  return { verdict: 'correct' };
 }
 
 // Shared by /challenge leaderboard (commands/boardgamechallenge.ts) and the
